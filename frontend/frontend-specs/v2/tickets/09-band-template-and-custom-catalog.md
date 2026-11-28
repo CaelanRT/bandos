@@ -1,6 +1,6 @@
 # FE-V2-09 — Edit instrumentation and add shared custom instruments
 
-> **Status:** For Review ([Draft PR #128](https://github.com/CaelanRT/bandos/pull/128))
+> **Status:** Completed ([Merged PR #128](https://github.com/CaelanRT/bandos/pull/128))
 > **Dependencies:** [FE-V2-08](08-create-band-with-instrumentation.md)
 > **Created:** 25 November 2026
 
@@ -42,3 +42,7 @@ Run relevant existing frontend tests, `npm run lint`, `npm run build` and `git d
 ## Out of scope
 
 Backend feature reimplementation, infrastructure/deployment, v1 data migration, framework replacement and unrelated UI redesign. See the sequence for global exclusions; report any demonstrated contract defect with evidence before expanding this ticket.
+
+## Completion — 28 November 2026
+
+PR #128 was confirmed merged into remote `main` at `02dde62`. Automated verification passed (`npm test` on 5 relevant suites / 125 tests, `npm run lint`, `npm run build`, `git diff --check`, and independent `review-ticket` subagent PASS).
