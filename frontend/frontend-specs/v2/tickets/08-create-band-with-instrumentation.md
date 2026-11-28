@@ -1,6 +1,6 @@
 # FE-V2-08 — Create bands with starter or custom instrumentation
 
-> **Status:** For Review ([Draft PR #126](https://github.com/CaelanRT/bandos/pull/126))
+> **Status:** Completed ([Merged PR #126](https://github.com/CaelanRT/bandos/pull/126))
 > **Dependencies:** [FE-V2-03](03-mutation-intents-and-conflicts.md), [FE-V2-04](04-registration-and-verification.md)
 > **Created:** 25 November 2026
 
@@ -42,3 +42,7 @@ Run relevant existing frontend tests, `npm run lint`, `npm run build` and `git d
 ## Out of scope
 
 Backend feature reimplementation, infrastructure/deployment, v1 data migration, framework replacement and unrelated UI redesign. See the sequence for global exclusions; report any demonstrated contract defect with evidence before expanding this ticket.
+
+## Completion — 28 November 2026
+
+PR #126 was confirmed merged into remote `main` at `18a8fad`. Automated verification passed (`npm test` on 4 relevant suites / 108 tests, `npm run lint`, `npm run build`, `git diff --check`, and independent `review-ticket` subagent PASS). Interactive browser smoke of keyboard row addition/removal and narrow viewport widths remains documented as unavailable in the headless CLI environment.
