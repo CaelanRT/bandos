@@ -233,20 +233,24 @@ it('allows custom-only bands with repeated normalized custom names and validates
 it('enforces 1 and 50 slot limits, blocks a 51st row, and restores focus on row removal', async () => {
   mount()
   await screen.findByLabelText('Slot 1 instrument')
+  const slotList = within(screen.getByRole('group', { name: 'Instrumentation' })).getByRole('list')
   expect(screen.getByRole('button', { name: 'Remove slot 1' })).toBeDisabled()
   const addButton = screen.getByRole('button', { name: 'Add slot' })
-  for (let count = 2; count <= 50; count += 1) {
-    fireEvent.click(addButton)
-  }
-  expect(screen.getByLabelText('Slot 50 instrument')).toBeInTheDocument()
+  act(() => {
+    for (let count = 2; count <= 50; count += 1) {
+      addButton.click()
+    }
+  })
+  expect(slotList.children).toHaveLength(50)
+  expect(within(slotList.children[49]).getByLabelText('Slot 50 instrument')).toBeInTheDocument()
   expect(addButton).toBeDisabled()
   expect(screen.getByText('Maximum of 50 instrument slots reached.')).toBeInTheDocument()
   fireEvent.click(addButton)
-  expect(screen.queryByLabelText('Slot 51 instrument')).not.toBeInTheDocument()
+  expect(slotList.children).toHaveLength(50)
 
-  await userEvent.click(screen.getByRole('button', { name: 'Remove slot 50' }))
-  expect(screen.queryByLabelText('Slot 50 instrument')).not.toBeInTheDocument()
-  expect(screen.getByLabelText('Slot 49 instrument')).toHaveFocus()
+  await userEvent.click(within(slotList.children[49]).getByRole('button', { name: 'Remove slot 50' }))
+  expect(slotList.children).toHaveLength(49)
+  expect(within(slotList.children[48]).getByLabelText('Slot 49 instrument')).toHaveFocus()
   expect(addButton).toBeEnabled()
 })
 
