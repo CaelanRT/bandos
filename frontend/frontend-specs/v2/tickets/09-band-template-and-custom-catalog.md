@@ -1,6 +1,6 @@
 # FE-V2-09 — Edit instrumentation and add shared custom instruments
 
-> **Status:** Planned
+> **Status:** For Review ([Draft PR #128](https://github.com/CaelanRT/bandos/pull/128))
 > **Dependencies:** [FE-V2-08](08-create-band-with-instrumentation.md)
 > **Created:** 25 November 2026
 
