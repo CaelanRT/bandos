@@ -82,6 +82,7 @@ export async function cacheSavedBand(client, band, signal) {
   ])
   // Read failures must never change a confirmed save into a failed write.
   void client.invalidateQueries({ queryKey: bandKeys.list })
+  void client.invalidateQueries({ predicate: (query) => isBandQuery(query, band.bandId) && query.queryKey.length > 3 })
   return true
 }
 

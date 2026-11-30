@@ -321,9 +321,13 @@ it.each(['leader', 'member'])('shows the same sorted member structure for a %s w
   expect(rows.map((row) => row.querySelector('.member-role').textContent)).toEqual([
     'Leader', 'Leader', 'Member', 'Member', 'Member', 'Member', 'Member',
   ])
+  expect(rows.map((row) => row.querySelector('.member-instruments').textContent)).toEqual([
+    'Guitar', 'Guitar', 'Guitar', 'Guitar', 'Guitar', 'Guitar', 'Guitar',
+  ])
   expect(client.getQueryData(bandKeys.detail(2)).members.map((item) => item.userId)).toEqual([8, 7, 5, 4, 3, 2, 9])
   expect(screen.queryByRole('button', { name: /Remove|Invite/ })).not.toBeInTheDocument()
   expect(Boolean(screen.queryByRole('button', { name: 'Add member' }))).toBe(role === 'leader')
+  expect(screen.queryAllByRole('button', { name: /Edit instruments/ })).toHaveLength(role === 'leader' ? members.length : 0)
   expect(screen.queryByRole('link', { name: 'Add member' })).not.toBeInTheDocument()
   expect(Boolean(screen.queryByRole('link', { name: 'Settings' }))).toBe(role === 'leader')
   expect(screen.getByRole('link', { name: 'Members' })).toHaveAttribute('aria-current', 'page')
