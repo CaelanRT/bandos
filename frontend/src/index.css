@@ -1171,3 +1171,56 @@ dialog::backdrop { background: rgb(37 35 31 / 45%); }
 }
 
 .event-menu-panel .event-delete-trigger { color: var(--error-ink); }
+
+.event-visibility-field {
+  margin-block-start: 1.5rem;
+  padding-block-start: 1.25rem;
+  border-top: 1px solid var(--rule);
+}
+.event-visibility-field .checkbox-field {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.event-visibility-field .checkbox-field input[type='checkbox'] {
+  width: 1.125rem;
+  height: 1.125rem;
+  min-height: 0;
+  margin-block-start: 0.125rem;
+  flex-shrink: 0;
+}
+.lineup-editor {
+  margin: 1.5rem 0 0;
+  padding: 1.25rem 0 0;
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+.lineup-editor > legend {
+  padding: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+.lineup-default-actions {
+  margin-block-start: 0.875rem;
+}
+.lineup-slot-row {
+  grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+}
+.lineup-apply-dialog {
+  width: min(28rem, calc(100vw - 2rem));
+  padding: 1.5rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1rem 3rem rgb(37 35 31 / 18%);
+}
+.lineup-apply-dialog::backdrop { background: rgb(37 35 31 / 45%); }
+.lineup-apply-dialog h2 { margin-block-end: 0.75rem; }
+.lineup-apply-dialog > p { margin-block-end: 1.25rem; }
+.event-submit-hint {
+  margin-block: 1.25rem 0;
+}
