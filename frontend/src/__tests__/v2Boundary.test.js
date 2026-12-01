@@ -60,6 +60,7 @@ it('preserves documented structured errors, private reasons and Retry-After', as
   const details = { bands: [{ bandId: 2, name: 'Band' }] }
   for (const error of [
     { code: 'LEADERSHIP_TRANSFER_REQUIRED', message: 'Transfer ownership', details },
+    { code: 'DEFAULT_LINEUP_INVALID', message: 'Invalid default', details: [{ code: 'MISSING_SLOT', slotId: 7 }, { code: 'MEMBER_UNAVAILABLE', slotId: 8, userId: 19 }, { code: 'INSTRUMENT_INELIGIBLE', slotId: 9, userId: 17 }] },
     { code: 'AUTHENTICATION_REQUIRED', message: 'Expired', reason: 'idle_expired' },
     { code: 'VALIDATION_ERROR', message: 'Invalid', details: [{ field: 'slots.1.userId', message: 'Ineligible' }] },
   ]) {
@@ -71,6 +72,10 @@ it('preserves documented structured errors, private reasons and Retry-After', as
   for (const details of [{ bands: [{ bandId: '2', name: 'Band' }] }, { bands: null }, { other: [] }]) {
     const client = createApiClient({ fetchImpl: async () => new Response(JSON.stringify({ error: { code: 'LEADERSHIP_TRANSFER_REQUIRED', message: 'Transfer', details } }), { status: 409 }) })
     await invalid(client.request('/users/me'))
+  }
+  for (const details of [[{ code: 'UNKNOWN', slotId: 7 }], [{ code: 'MEMBER_UNAVAILABLE', slotId: 7 }], [{ code: 'MISSING_SLOT', slotId: '7' }]]) {
+    const client = createApiClient({ fetchImpl: async () => new Response(JSON.stringify({ error: { code: 'DEFAULT_LINEUP_INVALID', message: 'Invalid', details } }), { status: 409 }) })
+    await invalid(client.request('/bands/2/default-lineup'))
   }
 })
 

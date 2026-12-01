@@ -40,11 +40,23 @@ function isFieldDetail(detail) {
   )
 }
 
+function isDefaultLineupReason(detail) {
+  return (
+    detail !== null &&
+    typeof detail === 'object' &&
+    ['MISSING_SLOT', 'MEMBER_UNAVAILABLE', 'INSTRUMENT_INELIGIBLE'].includes(detail.code) &&
+    validId(detail.slotId) &&
+    (detail.code === 'MISSING_SLOT' || validId(detail.userId))
+  )
+}
+
 function parseBackendError(payload, status, retryAt) {
   const error = payload?.error
   const hasValidDetails =
     error?.details === undefined ||
     (Array.isArray(error.details) && error.details.every(isFieldDetail)) ||
+    (error?.code === 'DEFAULT_LINEUP_INVALID' &&
+      Array.isArray(error.details) && error.details.every(isDefaultLineupReason)) ||
     (error?.code === 'LEADERSHIP_TRANSFER_REQUIRED' &&
       Array.isArray(error.details?.bands) && error.details.bands.every(band =>
         band && validId(band.bandId) && text(band.name)))
