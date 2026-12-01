@@ -358,6 +358,28 @@ main {
 .member-username,
 .member-role { color: var(--graphite); font-size: 0.875rem; }
 .member-role { text-align: end; }
+.member-eligibility-note {
+  margin-block: 0 1.25rem;
+  color: var(--graphite);
+  font-size: 0.875rem;
+}
+.member-instruments {
+  grid-column: 1 / -1;
+  color: var(--graphite);
+  font-size: 0.875rem;
+}
+.member-actions {
+  grid-column: 1 / -1;
+  margin-block-start: 0.375rem;
+}
+.member-eligibility-form {
+  grid-column: 1 / -1;
+  max-width: 100%;
+  margin-block-start: 0.75rem;
+}
+.member-eligibility-form .band-leader-instruments {
+  margin-block-start: 0;
+}
 
 .band-form {
   max-width: 36rem;

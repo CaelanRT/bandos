@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, Navigate, NavLink, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import { AccountMenu } from '../../app/AccountMenu.jsx'
 import { useSession } from '../../app/sessionContext.js'
 import { memberFullName, parseBandId, sortBands, sortMembers } from './api.js'
 import { BandSettings } from './BandSettings.jsx'
 import { AddBandMember } from './AddBandMember.jsx'
+import { MemberEligibilityEditor } from './MemberEligibilityEditor.jsx'
 import { destinationFromLocation } from '../../app/destination.js'
-import { useBand, useBands } from './queries.js'
+import { checkBand, checkBands, useBand, useBands } from './queries.js'
 import { parseEventId } from '../events/api.js'
 import { EventDetail } from '../events/EventDetail.jsx'
 import { BandSchedule } from '../events/BandSchedule.jsx'
@@ -144,18 +146,130 @@ export function BandsHome() {
   </BandShell>
 }
 
+const instrumentCollator = new Intl.Collator('en', { sensitivity: 'base' })
+
+function memberInstrumentNames(member, instrumentMap) {
+  return [...new Set(member.instrumentIds)]
+    .map((id) => instrumentMap.get(id))
+    .filter(Boolean)
+    .sort((a, b) => instrumentCollator.compare(a, b))
+}
+
 function BandMembers({ band }) {
+  const client = useQueryClient()
+  const { authenticatedRequest } = useSession()
   const { members } = band
+  const leader = band.currentUserRole === 'leader' && !band.managementDenied
+  const [previousLeader, setPreviousLeader] = useState(leader)
+  const [editingUserId, setEditingUserId] = useState(null)
+  const [rosterNotice, setRosterNotice] = useState(null)
+  const [permission, setPermission] = useState(null)
+  const returnFocusUserId = useRef(null)
+  const editButtons = useRef(new Map())
+  const lifetime = useRef(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    lifetime.current = controller
+    return () => controller.abort()
+  }, [])
+
+  if (previousLeader !== leader) setPreviousLeader(leader)
+  if (previousLeader && !leader && editingUserId !== null) {
+    setEditingUserId(null)
+  }
+  if (editingUserId !== null && !members.some((member) => member.userId === editingUserId)) {
+    setEditingUserId(null)
+  }
+
+  useEffect(() => {
+    if (returnFocusUserId.current === null || editingUserId !== null) return
+    editButtons.current.get(returnFocusUserId.current)?.focus()
+    returnFocusUserId.current = null
+  }, [editingUserId])
+
+  async function refreshPermission(signal = lifetime.current.signal, activity = false) {
+    setPermission('checking')
+    const results = await Promise.allSettled([
+      checkBand(client, authenticatedRequest, band.bandId, signal, activity),
+      checkBands(client, authenticatedRequest, signal, activity),
+    ])
+    if (!signal.aborted) setPermission(results.every((result) => result.status === 'fulfilled') ? null : 'failed')
+  }
+
+  async function handleEditDenied(signal) {
+    setEditingUserId(null)
+    setRosterNotice('Your permissions changed. Only leaders can edit member instruments.')
+    await refreshPermission(signal)
+  }
+
+  const permitted = leader && !permission
+  const instrumentMap = new Map((band.instruments ?? []).map((item) => [item.instrumentId, item.name]))
   return <section className="band-people" aria-labelledby="members-heading">
     <h2 id="members-heading">Members</h2>
-    <AddBandMember band={band} />
+    <p className="member-eligibility-note">
+      Eligible instruments control who can be assigned to future events, rehearsal polls, and default lineups. Existing issued event assignments remain unchanged.
+    </p>
+    {rosterNotice && <p className="member-add-notice" role="status">{rosterNotice}</p>}
+    {permission === 'checking' && <p role="status">Checking your permissions…</p>}
+    {permission === 'failed' && <div role="alert">
+      <p>We couldn’t check your permissions.</p>
+      <button type="button" onClick={() => refreshPermission(undefined, true)}>Retry permissions</button>
+    </div>}
+    {!permission && <AddBandMember band={band} suppressPermissionNotice={Boolean(rosterNotice)} />}
     {members.length === 0 ? <p>No active members to display.</p> :
       <ul aria-label="Band members" className="member-list">
-        {sortMembers(members).map((member) => <li key={member.userId}>
-          <p className="member-name"><strong>{memberFullName(member)}</strong></p>
-          <p className="member-username">@{member.username}</p>
-          <p className="member-role">{member.role === 'leader' ? 'Leader' : 'Member'}</p>
-        </li>)}
+        {sortMembers(members).map((member) => {
+          const names = memberInstrumentNames(member, instrumentMap)
+          const editing = permitted && editingUserId === member.userId
+          const fullName = memberFullName(member)
+          return <li key={member.userId}>
+            <p className="member-name"><strong>{fullName}</strong></p>
+            <p className="member-username">@{member.username}</p>
+            <p className="member-role">{member.role === 'leader' ? 'Leader' : 'Member'}</p>
+            <p className="member-instruments">
+              {names.length > 0 ? names.join(', ') : 'No eligible instruments'}
+            </p>
+            {permitted && (
+              <div className="member-actions">
+                <button
+                  ref={(node) => {
+                    if (node) editButtons.current.set(member.userId, node)
+                    else editButtons.current.delete(member.userId)
+                  }}
+                  type="button"
+                  disabled={editingUserId !== null}
+                  aria-expanded={editing}
+                  aria-label={`Edit instruments for ${fullName}`}
+                  onClick={() => {
+                    setRosterNotice(null)
+                    setEditingUserId(member.userId)
+                  }}
+                >
+                  Edit instruments
+                </button>
+              </div>
+            )}
+            {editing && (
+              <MemberEligibilityEditor
+                key={member.userId}
+                band={band}
+                member={member}
+                onSaved={({ member: savedMember }) => {
+                  returnFocusUserId.current = savedMember.userId
+                  setEditingUserId(null)
+                  setRosterNotice(`Updated eligible instruments for ${memberFullName(savedMember)}.`)
+                }}
+                onCancel={(options) => {
+                  returnFocusUserId.current = member.userId
+                  setEditingUserId(null)
+                  if (options?.message) setRosterNotice(options.message)
+                }}
+                onDenied={handleEditDenied}
+              />
+            )}
+          </li>
+        })}
       </ul>}
   </section>
 }
