@@ -7,6 +7,7 @@ import { useSession } from '../../app/sessionContext.js'
 import { useUnsavedNavigation } from '../../app/useUnsavedNavigation.js'
 import { UnsavedNavigationDialog } from '../../app/UnsavedNavigation.jsx'
 import { composeValidators, maxLength, required } from '../../utils/validation.js'
+import { BandDefaultLineup } from './BandDefaultLineup.jsx'
 import { BandInstrumentation } from './BandInstrumentation.jsx'
 import { DeleteBand } from './DeleteBand.jsx'
 import { renameBand } from './api.js'
@@ -28,6 +29,7 @@ export function BandSettings({ band }) {
   const [message, setMessage] = useState(null)
   const [pending, setPending] = useState(false)
   const [instrumentationState, setInstrumentationState] = useState({ dirty: false, pending: false, unresolved: false })
+  const [defaultLineupState, setDefaultLineupState] = useState({ dirty: false, pending: false, unresolved: false })
   const [deletionUnresolved, setDeletionUnresolved] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [permissionChecking, setPermissionChecking] = useState(false)
@@ -40,11 +42,18 @@ export function BandSettings({ band }) {
   const currentBlocker = useRef(null)
   const denied = Boolean(band.managementDenied)
   const dirty = name !== baseline
-  const anyPending = pending || instrumentationState.pending || deleting
-  const anyUnresolved = mutation.unresolved || instrumentationState.unresolved || deletionUnresolved
-  const { blocker, allowNavigation } = useUnsavedNavigation(!denied && (dirty || instrumentationState.dirty || anyPending || anyUnresolved))
+  const anyPending = pending || instrumentationState.pending || defaultLineupState.pending || deleting
+  const anyUnresolved = mutation.unresolved || instrumentationState.unresolved || defaultLineupState.unresolved || deletionUnresolved
+  const { blocker, allowNavigation } = useUnsavedNavigation(!denied && (dirty || instrumentationState.dirty || defaultLineupState.dirty || anyPending || anyUnresolved))
   const handleInstrumentationStateChange = useCallback((next) => {
     setInstrumentationState((current) => (
+      current.dirty === next.dirty && current.pending === next.pending && current.unresolved === next.unresolved
+        ? current
+        : next
+    ))
+  }, [])
+  const handleDefaultLineupStateChange = useCallback((next) => {
+    setDefaultLineupState((current) => (
       current.dirty === next.dirty && current.pending === next.pending && current.unresolved === next.unresolved
         ? current
         : next
@@ -91,6 +100,7 @@ export function BandSettings({ band }) {
     client.setQueryData(bandKeys.detail(band.bandId), (latest) => latest ? { ...latest, managementDenied: true } : latest)
     setName(band.name); setBaseline(band.name); setFieldError(null); setFormError(null)
     setInstrumentationState({ dirty: false, pending: false, unresolved: false })
+    setDefaultLineupState({ dirty: false, pending: false, unresolved: false })
     await refreshPermission(signal)
   }
   async function reloadLatest() {
@@ -105,7 +115,7 @@ export function BandSettings({ band }) {
   async function submit(event) {
     event.preventDefault()
     if (mutation.locked && !mutation.isRetry()) return
-    if (denied || deleting || deletionUnresolved || instrumentationState.pending || submitting.current || !dirty) return
+    if (denied || deleting || deletionUnresolved || instrumentationState.pending || defaultLineupState.pending || submitting.current || !dirty) return
     if (retryAt && Date.now() < retryAt) { notice.current?.focus(); return }
     const normalized = name.trim()
     const error = validateName(normalized)
@@ -143,7 +153,7 @@ export function BandSettings({ band }) {
       if (!signal.aborted) setPending(false)
     }
   }
-  const locked = pending || deleting || deletionUnresolved || instrumentationState.pending
+  const locked = pending || deleting || deletionUnresolved || instrumentationState.pending || defaultLineupState.pending
   return <section className="band-settings" aria-labelledby="settings-heading">
     <h2 id="settings-heading">Settings</h2>
     {denied ? <div role="alert">
@@ -170,11 +180,17 @@ export function BandSettings({ band }) {
     </form>}
     {!denied && <BandInstrumentation
       band={band}
-      disabled={pending || deleting || deletionUnresolved || mutation.locked}
+      disabled={pending || defaultLineupState.pending || deleting || deletionUnresolved || mutation.locked || defaultLineupState.unresolved}
       onDenied={handleDenied}
       onStateChange={handleInstrumentationStateChange}
     />}
-    {!denied && <DeleteBand band={band} disabled={pending || instrumentationState.pending || mutation.locked || instrumentationState.unresolved}
+    {!denied && <BandDefaultLineup
+      band={band}
+      disabled={pending || instrumentationState.pending || deleting || deletionUnresolved || mutation.locked || instrumentationState.unresolved}
+      onDenied={handleDenied}
+      onStateChange={handleDefaultLineupStateChange}
+    />}
+    {!denied && <DeleteBand band={band} disabled={pending || instrumentationState.pending || defaultLineupState.pending || mutation.locked || instrumentationState.unresolved || defaultLineupState.unresolved}
       setPending={setDeleting} onUnresolvedChange={setDeletionUnresolved} allowNavigation={allowNavigation} onDenied={handleDenied} />}
     <UnsavedNavigationDialog unresolved={anyUnresolved} blocker={blocker} pending={anyPending} />
   </section>
