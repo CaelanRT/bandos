@@ -39,8 +39,16 @@ export function resolveLocalDateTime(date, time, timezone) {
   return matches.length ? new Date(Math.min(...matches.map((match) => match.getTime()))) : null
 }
 
+export function eventStartInstant(event) {
+  if (typeof event?.startsAt === 'string') {
+    const parsed = Date.parse(event.startsAt)
+    if (Number.isFinite(parsed)) return new Date(parsed)
+  }
+  return resolveLocalDateTime(event.date, event.startTime, event.timezone)
+}
+
 export function classifyEvent(event, now = new Date()) {
-  const start = resolveLocalDateTime(event.date, event.startTime, event.timezone)
+  const start = eventStartInstant(event)
   return start === null ? null : start > now ? 'upcoming' : 'past'
 }
 
@@ -89,7 +97,7 @@ export function formatLocalTime(time) {
 }
 
 export function nextStartBoundary(events, now = new Date()) {
-  const starts = events.map((event) => resolveLocalDateTime(event.date, event.startTime, event.timezone)).filter((start) => start !== null && start > now)
+  const starts = events.map((event) => eventStartInstant(event)).filter((start) => start !== null && start > now)
   return starts.length ? new Date(Math.min(...starts.map((start) => start.getTime()))) : null
 }
 

@@ -40,6 +40,33 @@ export function changedEventValues(values, originalValues) {
     .map((field) => [field, current[field]]))
 }
 
+export function classifyScheduleEdit(values, originalValues, originalEvent = null) {
+  const current = normalizeEventValues(values)
+  const original = normalizeEventValues(originalValues)
+  if (['date', 'startTime', 'endTime'].some((field) => current[field] !== original[field])) {
+    return 'reconfirm'
+  }
+  if (current.timezone !== original.timezone) {
+    const nextStart = resolveLocalDateTime(current.date, current.startTime, current.timezone)
+    const nextEnd = resolveLocalDateTime(current.date, current.endTime, current.timezone)
+    if (nextStart === null || nextEnd === null) return 'invalid_time'
+    const originalStartMs = typeof originalEvent?.startsAt === 'string' && Number.isFinite(Date.parse(originalEvent.startsAt))
+      ? Date.parse(originalEvent.startsAt)
+      : resolveLocalDateTime(original.date, original.startTime, original.timezone)?.getTime()
+    const originalEndMs = typeof originalEvent?.endsAt === 'string' && Number.isFinite(Date.parse(originalEvent.endsAt))
+      ? Date.parse(originalEvent.endsAt)
+      : resolveLocalDateTime(original.date, original.endTime, original.timezone)?.getTime()
+    if (nextStart.getTime() !== originalStartMs || nextEnd.getTime() !== originalEndMs) {
+      return 'reconfirm'
+    }
+    return 'timezone_alias'
+  }
+  if (['name', 'type', 'location', 'description'].some((field) => current[field] !== original[field])) {
+    return 'detail_only'
+  }
+  return 'none'
+}
+
 export function validateEventValues(values, now = new Date()) {
   const body = normalizeEventValues(values)
   const errors = {}

@@ -1,9 +1,14 @@
 import { expect, it, vi } from 'vitest'
 import { INVALID_API_RESPONSE } from '../api/errors.js'
 import { getEvent, getEvents, parseEventId } from '../features/events/api.js'
-import { classifyEvent, formatEventDate, formatDateHeading, formatLocalTime, groupEvents, isLaterSameDay, isRealDate, isSupportedTimezone, isTime, nextBrowserCalendarBoundary, nextStartBoundary, resolveLocalDateTime } from '../features/events/schedule.js'
+import { classifyEvent, eventStartInstant, formatEventDate, formatDateHeading, formatLocalTime, groupEvents, isEventEditable, isLaterSameDay, isRealDate, isSupportedTimezone, isTime, nextBrowserCalendarBoundary, nextStartBoundary, resolveLocalDateTime } from '../features/events/schedule.js'
 
-const event = (overrides = {}) => ({ eventId: 8, bandId: 2, name: 'Practice', type: 'rehearsal', date: '2026-09-19', startTime: '09:05', endTime: '10:05', timezone: 'America/New_York', location: 'Studio', description: null, version: 1, hideFromUninvited: false, startsAt: '2030-09-16T15:05:00.000Z', endsAt: '2030-09-16T16:35:00.000Z', slots: [], myInvitationId: null, canManage: false, canRespond: false, createdByUserId: 4, isActive: true, createdAt: 'opaque', updatedAt: 'opaque', ...overrides })
+const event = (overrides = {}) => {
+  const base = { eventId: 8, bandId: 2, name: 'Practice', type: 'rehearsal', date: '2026-09-19', startTime: '09:05', endTime: '10:05', timezone: 'America/New_York', location: 'Studio', description: null, version: 1, hideFromUninvited: false, slots: [], myInvitationId: null, canManage: false, canRespond: false, createdByUserId: 4, isActive: true, createdAt: 'opaque', updatedAt: 'opaque', ...overrides }
+  const startsAt = overrides.startsAt ?? resolveLocalDateTime(base.date, base.startTime, base.timezone)?.toISOString() ?? '2030-09-16T15:05:00.000Z'
+  const endsAt = overrides.endsAt ?? resolveLocalDateTime(base.date, base.endTime, base.timezone)?.toISOString() ?? '2030-09-16T16:35:00.000Z'
+  return { ...base, startsAt, endsAt }
+}
 const invalid = (promise) => expect(promise).rejects.toMatchObject({ code: INVALID_API_RESPONSE })
 
 it('parses only positive canonical event IDs and rejects invalid event models and identities', async () => {
@@ -67,4 +72,24 @@ it.each(['America/Los_Angeles', 'Pacific/Kiritimati', 'UTC'])('formats the store
     expect(formatEventDate('0100-10-01')).toBe('1 October 0100')
     expect(formatEventDate('2026-02-29')).toBeNull()
   } finally { vi.unstubAllEnvs() }
+})
+
+it('uses canonical startsAt instants for editability, classification, and exact-start boundaries', () => {
+  const canonical = event({
+    date: '2030-09-16',
+    startTime: '15:05',
+    endTime: '16:35',
+    timezone: 'UTC',
+    startsAt: '2026-10-01T10:00:00.000Z',
+    endsAt: '2026-10-01T11:30:00.000Z',
+  })
+  const oneMsBefore = new Date('2026-10-01T09:59:59.999Z')
+  const exactStart = new Date('2026-10-01T10:00:00.000Z')
+  expect(eventStartInstant(canonical).toISOString()).toBe('2026-10-01T10:00:00.000Z')
+  expect(classifyEvent(canonical, oneMsBefore)).toBe('upcoming')
+  expect(isEventEditable(canonical, oneMsBefore)).toBe(true)
+  expect(nextStartBoundary([canonical], oneMsBefore).toISOString()).toBe('2026-10-01T10:00:00.000Z')
+  expect(classifyEvent(canonical, exactStart)).toBe('past')
+  expect(isEventEditable(canonical, exactStart)).toBe(false)
+  expect(nextStartBoundary([canonical], exactStart)).toBeNull()
 })

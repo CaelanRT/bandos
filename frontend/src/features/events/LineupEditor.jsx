@@ -4,8 +4,12 @@ import { memberFullName } from '../bands/api.js'
 import {
   applyDefaultLineupToSlots,
   createEmptyLineupSlot,
+  describeSlotPendingChange,
   eligibleMembersForSlot,
+  formatInvitationStatus,
+  grandfatheredMemberForSlot,
   hasSelectedMusicians,
+  isGrandfatheredAssignment,
   MAX_LINEUP_SLOTS,
   suggestLineupLabel,
 } from './lineupForm.js'
@@ -19,6 +23,7 @@ export function LineupEditor({
   onClearSlotError,
   lineupError = null,
   disabled = false,
+  showIssuedDetails = false,
   onCustomInstrumentSaved,
   onCustomUnresolvedChange,
   onDenied,
@@ -216,10 +221,13 @@ export function LineupEditor({
           const labelFieldId = `lineup-slot-${slot.key}-label`
           const musicianFieldId = `lineup-slot-${slot.key}-musician`
           const eligibleMembers = eligibleMembersForSlot(members, slots, slot)
+          const grandfatheredMember = grandfatheredMemberForSlot(members, slots, slot)
+          const grandfathered = isGrandfatheredAssignment(slot, members)
+          const pendingChange = showIssuedDetails ? describeSlotPendingChange(slot, members, catalog) : null
           const rowName = slot.label.trim() || `slot ${index + 1}`
 
           return (
-            <li key={slot.key} className="instrumentation-row lineup-slot-row">
+            <li key={slot.key} className={`instrumentation-row lineup-slot-row${pendingChange ? ' lineup-slot-changed' : ''}`}>
               <div className="instrumentation-field">
                 <label htmlFor={instrumentFieldId}>Slot {index + 1} instrument</label>
                 <select
@@ -280,13 +288,18 @@ export function LineupEditor({
                   onChange={(event) => handleMusicianChange(slot.key, event.target.value)}
                 >
                   <option value="">Unassigned (empty slot)</option>
+                  {grandfatheredMember && (
+                    <option value={String(grandfatheredMember.userId)}>
+                      {memberFullName(grandfatheredMember)} (@{grandfatheredMember.username}) — Grandfathered
+                    </option>
+                  )}
                   {eligibleMembers.map((member) => (
                     <option key={member.userId} value={String(member.userId)}>
                       {memberFullName(member)} (@{member.username})
                     </option>
                   ))}
                 </select>
-                {slot.instrumentId && eligibleMembers.length === 0 && !slot.userId && (
+                {slot.instrumentId && eligibleMembers.length === 0 && !grandfatheredMember && !slot.userId && (
                   <p className="field-hint">No eligible available members for this instrument.</p>
                 )}
                 {errors.user && <p id={`${musicianFieldId}-error`} className="field-error">{errors.user}</p>}
@@ -303,6 +316,24 @@ export function LineupEditor({
                   Remove
                 </button>
               </div>
+
+              {showIssuedDetails && (slot.issuedInvitation || grandfathered || pendingChange) && (
+                <div className="lineup-slot-meta">
+                  {slot.issuedInvitation && (
+                    <p className="field-hint lineup-slot-issued">
+                      Currently issued: {slot.issuedInvitation.firstName} {slot.issuedInvitation.lastName} (@{slot.issuedInvitation.username}) — {formatInvitationStatus(slot.issuedInvitation.status)}
+                    </p>
+                  )}
+                  {grandfathered && (
+                    <p className="field-hint lineup-slot-grandfathered">
+                      Grandfathered assignment: no longer eligible for this instrument, but stays assigned unless replaced or moved.
+                    </p>
+                  )}
+                  {pendingChange && (
+                    <p className="lineup-slot-pending">{pendingChange}</p>
+                  )}
+                </div>
+              )}
             </li>
           )
         })}
