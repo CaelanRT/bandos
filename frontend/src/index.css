@@ -1436,3 +1436,6 @@ dialog::backdrop { background: rgb(37 35 31 / 45%); }
   align-items: center;
   gap: 0.75rem;
 }
+.poll-option-row {
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+}

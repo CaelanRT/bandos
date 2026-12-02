@@ -98,3 +98,59 @@ export function usePoll(bandId, pollId, loadSource) {
 
   return query
 }
+
+export async function cacheCreatedPoll(client, poll, signal) {
+  await client.cancelQueries({ queryKey: pollKeys.list(poll.bandId) })
+  if (signal.aborted) return false
+  client.setQueryData(pollKeys.detail(poll.bandId, poll.pollId), poll)
+  const summary = toPollSummary(poll)
+  client.setQueryData(pollKeys.list(poll.bandId), (polls) => polls === undefined ? polls : [
+    summary, ...polls.filter((item) => item.pollId !== poll.pollId),
+  ])
+  void client.invalidateQueries({ queryKey: pollKeys.list(poll.bandId) })
+  return true
+}
+
+export async function cacheUpdatedPoll(client, poll, signal) {
+  await Promise.all([
+    client.cancelQueries({ queryKey: pollKeys.list(poll.bandId) }),
+    client.cancelQueries({ queryKey: pollKeys.detail(poll.bandId, poll.pollId) }),
+  ])
+  if (signal.aborted) return false
+  client.setQueryData(pollKeys.detail(poll.bandId, poll.pollId), poll)
+  const summary = toPollSummary(poll)
+  client.setQueryData(pollKeys.list(poll.bandId), (polls) => polls === undefined ? polls :
+    polls.map((item) => item.pollId === poll.pollId ? summary : item))
+  void client.invalidateQueries({ queryKey: pollKeys.list(poll.bandId) })
+  return true
+}
+
+export async function cacheDeletedPoll(client, bandId, pollId, signal) {
+  await Promise.all([
+    client.cancelQueries({ queryKey: pollKeys.list(bandId) }),
+    client.cancelQueries({ queryKey: pollKeys.detail(bandId, pollId) }),
+  ])
+  if (signal.aborted) return false
+  client.setQueryData(pollKeys.detail(bandId, pollId), null)
+  client.setQueryData(pollKeys.list(bandId), (polls) => polls?.filter((item) => item.pollId !== pollId))
+  void client.invalidateQueries({ queryKey: pollKeys.list(bandId) })
+  return true
+}
+
+export async function reloadPoll(client, request, bandId, pollId, signal) {
+  await client.cancelQueries({ queryKey: pollKeys.detail(bandId, pollId) })
+  if (signal.aborted) throw new DOMException('Form closed.', 'AbortError')
+  try {
+    const poll = await getPoll(userActivityRequest(request), bandId, pollId, signal)
+    if (!await cacheUpdatedPoll(client, poll, signal)) throw new DOMException('Form closed.', 'AbortError')
+    return poll
+  } catch (error) {
+    if (signal.aborted) throw error
+    if (error.code === 'BAND_NOT_FOUND') await removeBandAccess(client, bandId, signal)
+    else if (['POLL_NOT_FOUND', 'NOT_FOUND'].includes(error.code)) {
+      await cacheDeletedPoll(client, bandId, pollId, signal)
+      return null
+    }
+    throw error
+  }
+}
