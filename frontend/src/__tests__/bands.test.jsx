@@ -325,7 +325,8 @@ it.each(['leader', 'member'])('shows the same sorted member structure for a %s w
     'Guitar', 'Guitar', 'Guitar', 'Guitar', 'Guitar', 'Guitar', 'Guitar',
   ])
   expect(client.getQueryData(bandKeys.detail(2)).members.map((item) => item.userId)).toEqual([8, 7, 5, 4, 3, 2, 9])
-  expect(screen.queryByRole('button', { name: /Remove|Invite/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Invite/ })).not.toBeInTheDocument()
+  expect(screen.queryAllByRole('button', { name: /^Remove / })).toHaveLength(role === 'leader' ? members.filter((item) => item.role !== 'leader').length : 0)
   expect(Boolean(screen.queryByRole('button', { name: 'Add member' }))).toBe(role === 'leader')
   expect(screen.queryAllByRole('button', { name: /Edit instruments/ })).toHaveLength(role === 'leader' ? members.length : 0)
   expect(screen.queryByRole('link', { name: 'Add member' })).not.toBeInTheDocument()

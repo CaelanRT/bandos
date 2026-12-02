@@ -9,7 +9,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { routes } from '../app/routes.jsx'
 import { SessionBoundary } from '../app/SessionBoundary.jsx'
 import { createBandosQueryClient } from '../app/queryClient.js'
-import { bandKeys } from '../features/bands/queries.js'
+import { bandKeys, eventKeys, pollKeys } from '../features/bands/queries.js'
 
 const user = { user_id: 17, username: 'alex', first_name: 'Alex', last_name: 'Rivera',
   email: 'alex@example.com', plan: 'free', is_active: true, version: 1, email_verified_at: null, pending_email: null, created_at: 'opaque' }
@@ -18,7 +18,7 @@ const json = (data, status = 200) => new Response(JSON.stringify({ data }), { st
 const failure = (code, status = 400, details, headers) => new Response(JSON.stringify({ error: { code, message: 'Failed', details } }), { status, headers })
 const deferred = () => { let resolve; const promise = new Promise((done) => { resolve = done }); return { promise, resolve } }
 const fetchMock = vi.fn()
-let band, other, patch, clients, detailRead, listRead, signedIn
+let band, other, patch, transfer, clients, detailRead, listRead, eventsRead, signedIn
 const dialogDescriptors = Object.fromEntries(['showModal', 'close'].map((name) =>
   [name, Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, name)]))
 function mount(entries = ['/bands/2/settings']) {
@@ -30,19 +30,32 @@ function mount(entries = ['/bands/2/settings']) {
   return { client, router }
 }
 const writes = () => fetchMock.mock.calls.filter(([, options]) => options.method === 'PATCH')
+const transferWrites = () => fetchMock.mock.calls.filter(([url, options]) =>
+  new URL(url).pathname.endsWith('/bands/2/ownership') && options.method === 'POST')
 async function enter(value = 'Zebra') { fireEvent.change(await screen.findByLabelText('Band name'), { target: { value } }) }
 async function save() { await userEvent.click(screen.getByRole('button', { name: 'Save', exact: true })) }
 beforeEach(() => {
   clients = []; signedIn = true
   band = { bandId: 2, name: 'Alpha', currentUserRole: 'leader', version: 1, instruments: [{ instrumentId: 1, name: 'Guitar' }], instrumentation: [{ slotId: 1, instrumentId: 1, label: 'Guitar', position: 0 }], defaultLineup: null, isActive: true, createdAt: 'opaque', members: [member] }
   other = { ...band, bandId: 3, name: 'Middle', currentUserRole: 'member' }
-  detailRead = () => json({ band }); listRead = () => json({ bands: [band, other] })
+  detailRead = () => json({ band }); listRead = () => json({ bands: [band, other] }); eventsRead = () => json({ events: [] })
   patch = (body) => { band = { ...band, name: body.name }; return json({ band }) }
+  transfer = (body) => {
+    band = {
+      ...band,
+      version: band.version + 1,
+      currentUserRole: 'member',
+      members: band.members.map((item) => ({ ...item, role: item.userId === body.userId ? 'leader' : 'member' })),
+    }
+    return json({ band })
+  }
   fetchMock.mockReset().mockImplementation(async (url, options) => {
     const path = new URL(url).pathname.replace('/api/v1', '')
     if (path === '/users/me') return signedIn ? json({ user, session: sessionFixture }) : failure('AUTHENTICATION_REQUIRED', 401)
     if (path === '/bands') return listRead()
     if (path === '/bands/2') return options.method === 'PATCH' ? patch(JSON.parse(options.body)) : detailRead()
+    if (path === '/bands/2/ownership' && options.method === 'POST') return transfer(JSON.parse(options.body))
+    if (path === '/bands/2/events') return eventsRead()
     if (path === '/bands/3') return json({ band: other })
     if (path === '/auth/login') { signedIn = true; return json({ user, session: sessionFixture, message: 'OK' }) }
     if (path === '/auth/logout') { signedIn = false; return json({ user, session: sessionFixture, message: 'OK' }) }
@@ -318,4 +331,123 @@ it('keeps Settings suppressed when the detail check succeeds but the list check 
   expect(await screen.findByRole('heading', { name: 'Members' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Add member' })).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument()
+})
+
+it('shows empty ownership transfer guidance when no other current members exist', async () => {
+  mount()
+  expect(await screen.findByText('Add another member before transferring ownership.')).toBeInTheDocument()
+  expect(screen.queryByLabelText('New band leader')).not.toBeInTheDocument()
+})
+
+it('transfers ownership to a member with zero instrument eligibility, clears private caches, and removes leader controls immediately', async () => {
+  const zeroEligibleMember = { userId: 22, username: 'taylor', firstName: 'Taylor', lastName: 'Morgan', role: 'member', instrumentIds: [] }
+  band = { ...band, members: [member, zeroEligibleMember] }
+  const { client, router } = mount()
+  const select = await screen.findByLabelText('New band leader')
+  expect(within(select).getByRole('option', { name: 'Taylor Morgan (@taylor)' })).toBeInTheDocument()
+  expect(within(select).queryByRole('option', { name: /Alex Rivera/ })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Transfer ownership' })).toBeDisabled()
+
+  await userEvent.selectOptions(select, '22')
+  await userEvent.click(screen.getByRole('button', { name: 'Transfer ownership' }))
+  const dialog = screen.getByRole('dialog', { name: 'Transfer ownership to Taylor Morgan?' })
+  expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus()
+  expect(within(dialog).getByText(/sole band leader/i)).toBeInTheDocument()
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  expect(screen.getByRole('button', { name: 'Transfer ownership' })).toHaveFocus()
+  expect(transferWrites()).toHaveLength(0)
+
+  const visibleEvent = {
+    eventId: 10, hideFromUninvited: false, canManage: true,
+    slots: [{ slotId: 1, invitation: { invitationId: 9, userId: 22, status: 'declined', declineReason: 'Private reason' } }],
+  }
+  const hiddenEvent = { eventId: 11, hideFromUninvited: true, canManage: true, name: 'Secret gig' }
+  const visiblePoll = { pollId: 5, hideFromUninvited: false, canManage: true, name: 'Rehearsal poll' }
+  const hiddenPoll = { pollId: 6, hideFromUninvited: true, canManage: true, name: 'Secret poll' }
+  client.setQueryData(eventKeys.detail(2, 10), visibleEvent)
+  client.setQueryData(eventKeys.detail(2, 11), hiddenEvent)
+  client.setQueryData(pollKeys.list(2), [visiblePoll])
+  client.setQueryData(pollKeys.detail(2, 5), visiblePoll)
+  client.setQueryData(pollKeys.detail(2, 6), hiddenPoll)
+  client.setQueryData(eventKeys.detail(3, 10), visibleEvent)
+
+  const pendingEvents = deferred()
+  eventsRead = () => pendingEvents.promise
+  await userEvent.click(screen.getByRole('button', { name: 'Transfer ownership' }))
+  const confirmDialog = screen.getByRole('dialog', { name: 'Transfer ownership to Taylor Morgan?' })
+  await userEvent.click(within(confirmDialog).getByRole('button', { name: 'Transfer ownership' }))
+
+  await screen.findByText('Ownership transferred to Taylor Morgan. You remain a member of this band.')
+  expect(screen.queryByText('Only band leaders can access Settings.')).not.toBeInTheDocument()
+  expect(router.state.location.pathname).toBe('/bands/2')
+  expect(router.state.historyAction).toBe('REPLACE')
+  expect(screen.queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument()
+  expect(transferWrites()).toHaveLength(1)
+  expect(JSON.parse(transferWrites()[0][1].body)).toEqual({ expectedVersion: 1, userId: 22 })
+  expect(transferWrites()[0][1].headers.get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/i)
+
+  expect(client.getQueryData(bandKeys.detail(2)).currentUserRole).toBe('member')
+  expect(client.getQueryData(bandKeys.list).find((item) => item.bandId === 2).currentUserRole).toBe('member')
+  expect(client.getQueryData(eventKeys.detail(2, 10))).toEqual({
+    ...visibleEvent,
+    canManage: false,
+    slots: [{ slotId: 1, invitation: { invitationId: 9, userId: 22, status: 'declined' } }],
+  })
+  expect(client.getQueryData(eventKeys.detail(2, 11))).toBeNull()
+  expect(client.getQueryData(pollKeys.list(2))).toEqual([])
+  expect(client.getQueryData(pollKeys.detail(2, 5))).toEqual({ ...visiblePoll, canManage: false })
+  expect(client.getQueryData(pollKeys.detail(2, 6))).toBeNull()
+  expect(client.getQueryData(eventKeys.detail(3, 10))).toEqual(visibleEvent)
+})
+
+it('handles uncertain ownership transfer with same-key retry and stale reload', async () => {
+  const nominee = { userId: 22, username: 'taylor', firstName: 'Taylor', lastName: 'Morgan', role: 'member', instrumentIds: [] }
+  band = { ...band, members: [member, nominee] }
+  transfer = () => failure('INTERNAL_ERROR', 500)
+  mount()
+  await userEvent.selectOptions(await screen.findByLabelText('New band leader'), '22')
+  await userEvent.click(screen.getByRole('button', { name: 'Transfer ownership' }))
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Transfer ownership' }))
+  await screen.findByRole('button', { name: 'Retry same request' })
+  expect(transferWrites()).toHaveLength(1)
+
+  transfer = (body) => {
+    band = { ...band, version: 2, currentUserRole: 'member', members: band.members.map((item) => ({ ...item, role: item.userId === body.userId ? 'leader' : 'member' })) }
+    return json({ band })
+  }
+  await userEvent.click(screen.getByRole('button', { name: 'Retry same request' }))
+  await screen.findByText('Ownership transferred to Taylor Morgan. You remain a member of this band.')
+  expect(transferWrites()).toHaveLength(2)
+  expect(transferWrites()[1][1].body).toBe(transferWrites()[0][1].body)
+  expect(transferWrites()[1][1].headers.get('Idempotency-Key')).toBe(transferWrites()[0][1].headers.get('Idempotency-Key'))
+})
+
+it('smoke: handles concurrent ownership loss, old-leader mutation rejection, and band loss without retaining private data', async () => {
+  const nominee = { userId: 22, username: 'taylor', firstName: 'Taylor', lastName: 'Morgan', role: 'member', instrumentIds: [] }
+  band = { ...band, members: [member, nominee] }
+  const { client, router } = mount()
+  await enter('Stale draft')
+  client.setQueryData(pollKeys.detail(2, 7), { pollId: 7, hideFromUninvited: true, canManage: true })
+
+  // Old leader submits a transfer after ownership already moved elsewhere.
+  transfer = () => {
+    band = { ...band, version: 2, currentUserRole: 'member', members: [nominee, { ...member, role: 'member' }] }
+    return failure('LEADER_REQUIRED', 403)
+  }
+  await userEvent.selectOptions(await screen.findByLabelText('New band leader'), '22')
+  await userEvent.click(screen.getByRole('button', { name: 'Transfer ownership' }))
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Transfer ownership' }))
+
+  await screen.findByText('Only band leaders can access Settings.')
+  expect(router.state.location.pathname).toBe('/bands/2')
+  expect(client.getQueryData(pollKeys.detail(2, 7))).toBeUndefined()
+  expect(screen.queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument()
+
+  // Then the former leader loses band membership altogether.
+  detailRead = () => failure('BAND_NOT_FOUND', 404)
+  listRead = () => json({ bands: [other] })
+  await act(() => client.invalidateQueries({ queryKey: bandKeys.detail(2) }))
+  await screen.findByText('This band is no longer available')
+  expect(client.getQueryData(pollKeys.detail(2, 7))).toBeUndefined()
+  expect(screen.queryByRole('link', { name: 'Alpha' })).not.toBeInTheDocument()
 })

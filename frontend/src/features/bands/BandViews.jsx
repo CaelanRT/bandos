@@ -7,8 +7,9 @@ import { memberFullName, parseBandId, sortBands, sortMembers } from './api.js'
 import { BandSettings } from './BandSettings.jsx'
 import { AddBandMember } from './AddBandMember.jsx'
 import { MemberEligibilityEditor } from './MemberEligibilityEditor.jsx'
+import { RemoveBandMember } from './RemoveBandMember.jsx'
 import { destinationFromLocation } from '../../app/destination.js'
-import { checkBand, checkBands, useBand, useBands } from './queries.js'
+import { bandKeys, checkBand, checkBands, useBand, useBands } from './queries.js'
 import { parseEventId } from '../events/api.js'
 import { EventDetail } from '../events/EventDetail.jsx'
 import { BandSchedule } from '../events/BandSchedule.jsx'
@@ -162,10 +163,16 @@ function BandMembers({ band }) {
   const leader = band.currentUserRole === 'leader' && !band.managementDenied
   const [previousLeader, setPreviousLeader] = useState(leader)
   const [editingUserId, setEditingUserId] = useState(null)
+  const [removingUserId, setRemovingUserId] = useState(null)
   const [rosterNotice, setRosterNotice] = useState(null)
+  const [rosterError, setRosterError] = useState(null)
   const [permission, setPermission] = useState(null)
   const returnFocusUserId = useRef(null)
+  const returnRemoveFocusUserId = useRef(null)
+  const focusHeading = useRef(false)
+  const membersHeading = useRef(null)
   const editButtons = useRef(new Map())
+  const removeButtons = useRef(new Map())
   const lifetime = useRef(null)
 
   useEffect(() => {
@@ -175,11 +182,15 @@ function BandMembers({ band }) {
   }, [])
 
   if (previousLeader !== leader) setPreviousLeader(leader)
-  if (previousLeader && !leader && editingUserId !== null) {
-    setEditingUserId(null)
+  if (previousLeader && !leader) {
+    if (editingUserId !== null) setEditingUserId(null)
+    if (removingUserId !== null) setRemovingUserId(null)
   }
   if (editingUserId !== null && !members.some((member) => member.userId === editingUserId)) {
     setEditingUserId(null)
+  }
+  if (removingUserId !== null && !members.some((member) => member.userId === removingUserId)) {
+    setRemovingUserId(null)
   }
 
   useEffect(() => {
@@ -188,29 +199,61 @@ function BandMembers({ band }) {
     returnFocusUserId.current = null
   }, [editingUserId])
 
+  useEffect(() => {
+    if (removingUserId !== null) return
+    if (focusHeading.current) {
+      membersHeading.current?.focus()
+      focusHeading.current = false
+      returnRemoveFocusUserId.current = null
+      return
+    }
+    if (returnRemoveFocusUserId.current === null) return
+    removeButtons.current.get(returnRemoveFocusUserId.current)?.focus()
+    returnRemoveFocusUserId.current = null
+  }, [removingUserId])
+
   async function refreshPermission(signal = lifetime.current.signal, activity = false) {
     setPermission('checking')
     const results = await Promise.allSettled([
       checkBand(client, authenticatedRequest, band.bandId, signal, activity),
       checkBands(client, authenticatedRequest, signal, activity),
     ])
-    if (!signal.aborted) setPermission(results.every((result) => result.status === 'fulfilled') ? null : 'failed')
+    if (signal.aborted) return
+    if (results.every((result) => result.status === 'fulfilled')) {
+      client.setQueryData(bandKeys.detail(band.bandId), (latest) => latest ? { ...latest, managementDenied: false } : latest)
+      setPermission(null)
+    } else {
+      setPermission('failed')
+    }
   }
 
   async function handleEditDenied(signal) {
     setEditingUserId(null)
+    setRosterError(null)
     setRosterNotice('Your permissions changed. Only leaders can edit member instruments.')
     await refreshPermission(signal)
   }
 
+  async function handleRemoveDenied() {
+    setRemovingUserId(null)
+    setRosterError(null)
+    setRosterNotice('Your permissions changed. Only leaders can remove members.')
+    await refreshPermission()
+  }
+
   const permitted = leader && !permission
+  const removingMember = permitted && removingUserId !== null
+    ? members.find((member) => member.userId === removingUserId && member.role !== 'leader') ?? null
+    : null
+  const actionBusy = editingUserId !== null || removingUserId !== null
   const instrumentMap = new Map((band.instruments ?? []).map((item) => [item.instrumentId, item.name]))
   return <section className="band-people" aria-labelledby="members-heading">
-    <h2 id="members-heading">Members</h2>
+    <h2 ref={membersHeading} id="members-heading" tabIndex="-1">Members</h2>
     <p className="member-eligibility-note">
       Eligible instruments control who can be assigned to future events, rehearsal polls, and default lineups. Existing issued event assignments remain unchanged.
     </p>
     {rosterNotice && <p className="member-add-notice" role="status">{rosterNotice}</p>}
+    {rosterError && <p className="member-remove-error" role="alert">{rosterError}</p>}
     {permission === 'checking' && <p role="status">Checking your permissions…</p>}
     {permission === 'failed' && <div role="alert">
       <p>We couldn’t check your permissions.</p>
@@ -223,10 +266,11 @@ function BandMembers({ band }) {
           const names = memberInstrumentNames(member, instrumentMap)
           const editing = permitted && editingUserId === member.userId
           const fullName = memberFullName(member)
+          const isOwner = member.role === 'leader'
           return <li key={member.userId}>
             <p className="member-name"><strong>{fullName}</strong></p>
             <p className="member-username">@{member.username}</p>
-            <p className="member-role">{member.role === 'leader' ? 'Leader' : 'Member'}</p>
+            <p className="member-role">{isOwner ? 'Leader' : 'Member'}</p>
             <p className="member-instruments">
               {names.length > 0 ? names.join(', ') : 'No eligible instruments'}
             </p>
@@ -238,16 +282,40 @@ function BandMembers({ band }) {
                     else editButtons.current.delete(member.userId)
                   }}
                   type="button"
-                  disabled={editingUserId !== null}
+                  disabled={actionBusy}
                   aria-expanded={editing}
                   aria-label={`Edit instruments for ${fullName}`}
                   onClick={() => {
                     setRosterNotice(null)
+                    setRosterError(null)
                     setEditingUserId(member.userId)
                   }}
                 >
                   Edit instruments
                 </button>
+                {!isOwner ? (
+                  <button
+                    ref={(node) => {
+                      if (node) removeButtons.current.set(member.userId, node)
+                      else removeButtons.current.delete(member.userId)
+                    }}
+                    type="button"
+                    className="band-delete-trigger"
+                    disabled={actionBusy}
+                    aria-label={`Remove ${fullName}`}
+                    onClick={() => {
+                      setRosterNotice(null)
+                      setRosterError(null)
+                      setRemovingUserId(member.userId)
+                    }}
+                  >
+                    Remove member
+                  </button>
+                ) : (
+                  <p className="member-owner-note">
+                    To leave this band, transfer ownership or delete the band in <Link to={`/bands/${band.bandId}/settings`}>band settings</Link>.
+                  </p>
+                )}
               </div>
             )}
             {editing && (
@@ -271,6 +339,26 @@ function BandMembers({ band }) {
           </li>
         })}
       </ul>}
+    {removingMember && (
+      <RemoveBandMember
+        key={removingMember.userId}
+        band={band}
+        member={removingMember}
+        onRemoved={(removedMember) => {
+          focusHeading.current = true
+          setRemovingUserId(null)
+          setRosterError(null)
+          setRosterNotice(`Removed ${memberFullName(removedMember)} from ${band.name}.`)
+        }}
+        onCancel={(options) => {
+          returnRemoveFocusUserId.current = removingMember.userId
+          setRemovingUserId(null)
+          if (options?.message) setRosterNotice(options.message)
+          if (options?.error) setRosterError(options.error)
+        }}
+        onDenied={handleRemoveDenied}
+      />
+    )}
   </section>
 }
 
@@ -302,6 +390,8 @@ export function BandWorkspace({ section = 'Schedule' }) {
               <p role="status">Only band leaders can create events.</p>}
             {section === 'Schedule' && location.state?.eventManagementPermissionNotice &&
               <p role="status">Only band leaders can manage events.</p>}
+            {section === 'Schedule' && location.state?.ownershipTransferredTo &&
+              <p role="status">Ownership transferred to {location.state.ownershipTransferredTo}. You remain a member of this band.</p>}
           </div>
           {section !== 'Event' && <div className="workspace-identity"><h1>{band.name}</h1>
             <p>{band.currentUserRole === 'leader' ? 'Leader' : 'Member'}</p></div>}
