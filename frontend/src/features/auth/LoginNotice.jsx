@@ -10,7 +10,7 @@ const MESSAGES = {
   absolute_expired: 'Your session reached its time limit. Log in again.',
   revoked: 'Your session ended. Log in again.',
   loggedOut: 'You’ve been logged out.',
-  deactivated: 'Your account has been deactivated.',
+  deactivated: 'Your account has been deactivated. All devices were signed out.',
 }
 
 export function LoginNotice() {

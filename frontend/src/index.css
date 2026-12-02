@@ -1064,6 +1064,20 @@ dialog::backdrop { background: rgb(37 35 31 / 45%); }
 .account-deactivation-dialog > p, .account-unsaved-dialog > p { margin-block-end: 1.5rem; }
 .account-deactivation-form > input { margin-block-start: 0.375rem; }
 .account-deactivation-form > .account-field-error { margin-block: 0.375rem 0 1.25rem; padding: 0; border: 0; }
+.account-deactivation-blockers ul {
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.5rem;
+}
+.account-deactivation-blockers li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
 .account-deactivation-dialog .form-actions, .account-unsaved-dialog .form-actions { margin-block-start: 1.5rem; }
 .account-deactivation-form .form-actions .account-deactivation-confirm {
   border-color: var(--error-ink);

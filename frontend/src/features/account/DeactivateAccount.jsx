@@ -2,8 +2,9 @@ import { userActivityRequest } from '../../app/activityQueries.js'
 import { useMutationIntent } from '../../mutations/useMutationIntent.js'
 import { MutationRecovery } from '../../mutations/MutationRecovery.jsx'
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useSession } from '../../app/sessionContext.js'
-import { readProfile } from './profile.js'
+import { deactivateAccount, readProfile } from './profile.js'
 
 export function DeactivateAccount({ user, disabled, setPending, onUnresolvedChange }) {
   const { authenticatedRequest, finishDeactivation, updateCurrentUser } = useSession()
@@ -13,11 +14,15 @@ export function DeactivateAccount({ user, disabled, setPending, onUnresolvedChan
   const [password, setPassword] = useState('')
   const [passwordError, setPasswordError] = useState(null)
   const [error, setError] = useState(null)
+  const [blockingBands, setBlockingBands] = useState([])
+  const [retryAt, setRetryAt] = useState(null)
   const [busy, setBusy] = useState(false)
   const dialog = useRef(null)
   const trigger = useRef(null)
   const passwordInput = useRef(null)
   const passwordErrorMessage = useRef(null)
+  const errorNotice = useRef(null)
+  const blockerNotice = useRef(null)
   const submitting = useRef(false)
   const lifetime = useRef(null)
 
@@ -38,8 +43,14 @@ export function DeactivateAccount({ user, disabled, setPending, onUnresolvedChan
     }
   }, [open])
   useEffect(() => {
-    if (passwordError === 'That password is incorrect. Try again.') passwordErrorMessage.current?.focus()
+    if (passwordError && passwordError !== 'Enter your current password.') passwordErrorMessage.current?.focus()
   }, [passwordError])
+  useEffect(() => {
+    if (error) errorNotice.current?.focus()
+  }, [error])
+  useEffect(() => {
+    if (blockingBands.length > 0) blockerNotice.current?.focus()
+  }, [blockingBands])
 
   function close() {
     if (submitting.current || busy) return
@@ -47,6 +58,8 @@ export function DeactivateAccount({ user, disabled, setPending, onUnresolvedChan
     if (!mutation.locked) setPassword('')
     setPasswordError(null)
     setError(null)
+    setBlockingBands([])
+    setRetryAt(null)
   }
 
   async function reloadLatest() {
@@ -54,6 +67,10 @@ export function DeactivateAccount({ user, disabled, setPending, onUnresolvedChan
     if (lifetime.current.signal.aborted) throw new Error('Closed')
     updateCurrentUser(latest)
     setPassword('')
+    setPasswordError(null)
+    setError(null)
+    setBlockingBands([])
+    setRetryAt(null)
     setOpen(false)
   }
 
@@ -61,6 +78,10 @@ export function DeactivateAccount({ user, disabled, setPending, onUnresolvedChan
     event.preventDefault()
     if (mutation.locked && !mutation.isRetry()) return
     if (submitting.current || disabled || busy) return
+    if (retryAt && Date.now() < retryAt) {
+      errorNotice.current?.focus()
+      return
+    }
     if (typeof password !== 'string' || password.length === 0) {
       setPasswordError('Enter your current password.')
       passwordInput.current?.focus()
@@ -71,24 +92,39 @@ export function DeactivateAccount({ user, disabled, setPending, onUnresolvedChan
     setPending(true)
     setPasswordError(null)
     setError(null)
+    setBlockingBands([])
     const signal = lifetime.current.signal
     try {
-      const result = await mutation.request('/users/me', {
-        method: 'DELETE', body: { password, expectedVersion: user.version }, signal, expectedStatus: 200,
-      })
+      await deactivateAccount(mutation.request, { expectedVersion: user.version, password }, signal)
       if (signal.aborted) return
-      if (result?.message !== 'Account deactivated') throw new Error('Unexpected deactivation response')
       mutation.complete()
+      setPassword('')
       finishDeactivation()
     } catch (failure) {
       if (signal.aborted || failure.name === 'AbortError' || failure.code === 'AUTHENTICATION_REQUIRED') return
       if (mutation.handleError(failure)) return
-      if (['INVALID_CREDENTIALS', 'CURRENT_PASSWORD_INCORRECT'].includes(failure.code)) {
+      if (failure.code === 'LEADERSHIP_TRANSFER_REQUIRED') {
+        const bands = failure.details?.bands ?? []
+        if (bands.length > 0) {
+          setBlockingBands([...bands])
+        } else {
+          setError('Transfer ownership or delete the bands you lead before deactivating your account.')
+        }
+      } else if (['INVALID_CREDENTIALS', 'CURRENT_PASSWORD_INCORRECT'].includes(failure.code)) {
         setPasswordError('That password is incorrect. Try again.')
       } else if (failure.code === 'TOO_MANY_ATTEMPTS') {
-        setError('Too many attempts. Please wait before trying again.')
+        setRetryAt(failure.retryAt ?? null)
+        setError(failure.retryAt
+          ? `Too many attempts. Try again after ${new Date(failure.retryAt).toLocaleTimeString()}.`
+          : 'Too many attempts. Please wait before trying again.')
       } else if (failure.code === 'VALIDATION_ERROR') {
-        setError('Check your password and try again.')
+        const details = failure.details ?? []
+        const passwordDetail = details.find((detail) => detail.field === 'password')?.message
+        if (passwordDetail) {
+          setPasswordError(passwordDetail)
+        } else {
+          setError(details.map((detail) => detail.message).join(' ') || 'Check your password and try again.')
+        }
       } else {
         setError('The request was rejected. Please review it and try again.')
       }
@@ -108,7 +144,7 @@ export function DeactivateAccount({ user, disabled, setPending, onUnresolvedChan
       onKeyDown={(event) => { if (event.key === 'Escape') event.stopPropagation() }}
       onCancel={(event) => { event.preventDefault(); close() }}>
       <h2 id="deactivate-title">Deactivate @{user.username}?</h2>
-      <p id="deactivate-description">Your access will end and you will disappear from active band member lists. Existing band and event records will remain.</p>
+      <p id="deactivate-description">Your access will end on all devices, and your current band memberships, upcoming event assignments, and open-poll participation will be removed. Historical band, event, and closed-poll records will remain. Bands you lead are not deleted automatically.</p>
       <form className="band-form account-deactivation-form" onSubmit={confirm} noValidate>
         <label htmlFor="deactivate-password">Current password</label>
         <input ref={passwordInput} id="deactivate-password" type="password" autoComplete="current-password"
@@ -116,7 +152,16 @@ export function DeactivateAccount({ user, disabled, setPending, onUnresolvedChan
           aria-invalid={Boolean(passwordError)} aria-describedby={passwordError ? 'deactivate-password-error' : undefined}
           onChange={(event) => { setPassword(event.target.value); setPasswordError(null) }} />
         {passwordError && <p id="deactivate-password-error" className="account-field-error" ref={passwordErrorMessage} role="alert" tabIndex="-1">{passwordError}</p>}
-        {error && <p role="alert">{error}</p>}
+        {blockingBands.length > 0 && <div className="account-deactivation-blockers" ref={blockerNotice} role="alert" tabIndex="-1">
+          <p>Transfer ownership or delete the bands you lead before deactivating your account. Bands are not deleted automatically.</p>
+          <ul>
+            {blockingBands.map((band) => <li key={band.bandId}>
+              <span>{band.name}</span>{' '}
+              <Link to={`/bands/${band.bandId}/settings`} onClick={close}>Open {band.name} settings</Link>
+            </li>)}
+          </ul>
+        </div>}
+        {error && <p ref={errorNotice} role="alert" tabIndex="-1">{error}</p>}
         {busy && <p role="status">Deactivating account…</p>}
         <MutationRecovery mutation={mutation} pending={busy} onRetry={() => confirm({ preventDefault() {} })} onReload={reloadLatest} />
         <div className="form-actions">
