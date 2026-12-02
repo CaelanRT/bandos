@@ -15,6 +15,10 @@ import { EventDetail } from '../events/EventDetail.jsx'
 import { BandSchedule } from '../events/BandSchedule.jsx'
 import { CreateEvent } from '../events/CreateEvent.jsx'
 import { EditEvent } from '../events/EditEvent.jsx'
+import { parsePollId } from '../polls/api.js'
+import { PollDetail } from '../polls/PollDetail.jsx'
+import { CreatePoll } from '../polls/CreatePoll.jsx'
+import { EditPoll } from '../polls/EditPoll.jsx'
 import { Datebook } from '../datebook/Datebook.jsx'
 
 export function BandLinks({ bands }) {
@@ -367,6 +371,8 @@ export function BandWorkspace({ section = 'Schedule' }) {
   const bandId = parseBandId(parameter)
   const { eventId: eventParameter } = useParams()
   const eventId = parseEventId(eventParameter)
+  const { pollId: pollParameter } = useParams()
+  const pollId = parsePollId(pollParameter)
   const bands = useBands()
   const detail = useBand(bandId)
   const band = detail.data
@@ -383,6 +389,10 @@ export function BandWorkspace({ section = 'Schedule' }) {
             <Navigate to={`/bands/${band.bandId}`} replace state={{ eventPermissionNotice: true }} />}
           {section === 'Edit event' && band.currentUserRole === 'member' && eventId !== null &&
             <Navigate to={`/bands/${band.bandId}/events/${eventId}`} replace state={{ eventPermissionNotice: true }} />}
+          {section === 'Create poll' && band.currentUserRole === 'member' &&
+            <Navigate to={`/bands/${band.bandId}`} replace state={{ pollPermissionNotice: true }} />}
+          {section === 'Edit poll' && band.currentUserRole === 'member' && pollId !== null &&
+            <Navigate to={`/bands/${band.bandId}/polls/${pollId}`} replace state={{ pollPermissionNotice: true }} />}
           <div className="workspace-notice">
             {section === 'Schedule' && location.state?.bandPermissionNotice &&
               <p role="status">Only band leaders can access Settings.</p>}
@@ -390,10 +400,12 @@ export function BandWorkspace({ section = 'Schedule' }) {
               <p role="status">Only band leaders can create events.</p>}
             {section === 'Schedule' && location.state?.eventManagementPermissionNotice &&
               <p role="status">Only band leaders can manage events.</p>}
+            {section === 'Schedule' && location.state?.pollPermissionNotice &&
+              <p role="status">Only band leaders can create rehearsal polls.</p>}
             {section === 'Schedule' && location.state?.ownershipTransferredTo &&
               <p role="status">Ownership transferred to {location.state.ownershipTransferredTo}. You remain a member of this band.</p>}
           </div>
-          {section !== 'Event' && <div className="workspace-identity"><h1>{band.name}</h1>
+          {section !== 'Event' && section !== 'Poll' && <div className="workspace-identity"><h1>{band.name}</h1>
             <p>{band.currentUserRole === 'leader' ? 'Leader' : 'Member'}</p></div>}
           <nav className="workspace-navigation" aria-label="Band workspace">
             <NavLink to={`/bands/${band.bandId}`} end>Schedule</NavLink>
@@ -411,6 +423,12 @@ export function BandWorkspace({ section = 'Schedule' }) {
             section === 'Create event' ? band.currentUserRole === 'leader' && <CreateEvent key={band.bandId} band={band} /> :
             section === 'Edit event' ? eventId === null ? <div className="event-recovery"><h1>This event is no longer available.</h1><Link to={'/bands/' + band.bandId}>Back to Schedule</Link></div> :
               band.currentUserRole === 'leader' && <EditEvent loadSource={detail.loadSource} key={`${band.bandId}-${eventId}`} band={band} eventId={eventId} /> :
+            section === 'Poll' ? pollId === null ? <div className="event-recovery">
+              <h1>This poll is no longer available.</h1><Link to={'/bands/' + band.bandId}>Back to Schedule</Link>
+            </div> : <PollDetail loadSource={detail.loadSource} bandId={band.bandId} pollId={pollId} canEdit={band.currentUserRole === 'leader' && !band.managementDenied} /> :
+            section === 'Create poll' ? band.currentUserRole === 'leader' && <CreatePoll key={band.bandId} band={band} /> :
+            section === 'Edit poll' ? pollId === null ? <div className="event-recovery"><h1>This poll is no longer available.</h1><Link to={'/bands/' + band.bandId}>Back to Schedule</Link></div> :
+              band.currentUserRole === 'leader' && <EditPoll loadSource={detail.loadSource} key={`${band.bandId}-${pollId}`} band={band} pollId={pollId} /> :
               <BandSchedule loadSource={detail.loadSource} key={band.bandId} bandId={band.bandId} canCreate={band.currentUserRole === 'leader' && !band.managementDenied} />}
         </>}
       </>}

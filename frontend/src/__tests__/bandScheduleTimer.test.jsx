@@ -6,8 +6,13 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { BandSchedule } from '../features/events/BandSchedule.jsx'
 import { useEvents } from '../features/events/queries.js'
+import { usePolls } from '../features/polls/queries.js'
 
 vi.mock('../features/events/queries.js', () => ({ useEvents: vi.fn() }))
+vi.mock('../features/polls/queries.js', () => ({
+  formatPollState: (state) => state === 'open' ? 'Open' : state === 'finalized' ? 'Finalized' : 'Cancelled',
+  usePolls: vi.fn(),
+}))
 
 const event = (changes = {}) => ({
   eventId: 8, bandId: 2, name: 'Boundary rehearsal', type: 'rehearsal',
@@ -22,6 +27,7 @@ const event = (changes = {}) => ({
 beforeEach(() => {
   vi.useFakeTimers()
   focusManager.setFocused(undefined)
+  usePolls.mockReturnValue({ data: [], isPending: false, isError: false, isFetching: false, refetch: vi.fn() })
 })
 
 afterEach(() => {
