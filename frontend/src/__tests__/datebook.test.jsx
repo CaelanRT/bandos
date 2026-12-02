@@ -11,14 +11,18 @@ import { useUpcomingAcrossBands } from '../features/datebook/queries.js'
 vi.mock('../features/datebook/queries.js', () => ({ useUpcomingAcrossBands: vi.fn() }))
 
 const band = (bandId, name) => ({ bandId, name })
-const entry = (bandId, eventId, date, startTime, instant, changes = {}) => ({
-  band: band(bandId, `Band ${bandId}`),
-  event: { eventId, date, startTime, name: `Event ${eventId}`, type: 'rehearsal', location: 'Studio', ...changes },
-  start: new Date(instant),
-})
-const first = entry(2, 3, '2030-09-16', '11:00', '2030-09-16T11:00:00Z')
-const second = entry(1, 4, '2030-09-17', '12:00', '2030-09-17T12:00:00Z', { type: 'performance', location: 'The Hall' })
-const third = entry(2, 5, '2030-09-16', '13:00', '2030-09-17T13:00:00Z')
+const entry = (bandId, eventId, date, startTime, instant, changes = {}) => {
+  const { status = 'pending', ...eventChanges } = changes
+  return {
+    band: band(bandId, `Band ${bandId}`),
+    event: { eventId, date, startTime, startsAt: instant, name: `Event ${eventId}`, type: 'rehearsal', location: 'Studio', ...eventChanges },
+    invitation: { invitationId: eventId * 100, userId: 17, status },
+    start: new Date(instant),
+  }
+}
+const first = entry(2, 3, '2030-09-16', '11:00', '2030-09-16T11:00:00Z', { status: 'accepted' })
+const second = entry(1, 4, '2030-09-17', '12:00', '2030-09-17T12:00:00Z', { type: 'performance', location: 'The Hall', status: 'pending' })
+const third = entry(2, 5, '2030-09-16', '13:00', '2030-09-17T13:00:00Z', { status: 'accepted' })
 
 function result(changes = {}) {
   return { status: 'success', events: [], bands: { data: [band(1, 'Band 1'), band(2, 'Band 2')] },
@@ -45,7 +49,7 @@ it('groups only adjacent stored dates even when a date recurs in actual-start or
     .toEqual([['2030-09-16', [3]], ['2030-09-17', [4]], ['2030-09-16', [5]]])
 })
 
-it('features the earliest once and links later rows with local fields and recurring headings', () => {
+it('features the earliest once and renders distinct textual Pending/Accepted states with recurring headings', () => {
   useUpcomingAcrossBands.mockReturnValue(result({ events: [first, second, third] }))
   mount()
   const main = screen.getByRole('main')
@@ -57,15 +61,18 @@ it('features the earliest once and links later rows with local fields and recurr
   expect(links[0]).toHaveTextContent('Event 3')
   expect(links[0]).toHaveTextContent('Band 2 · Rehearsal')
   expect(links[0]).toHaveTextContent('Studio')
+  expect(links[0]).toHaveTextContent('Accepted')
   expect(links[1]).toHaveTextContent('2030-09-17 · 12:00 PM')
   expect(links[1]).toHaveTextContent('Band 1 · Performance')
   expect(links[1]).toHaveTextContent('The Hall')
+  expect(links[1]).toHaveTextContent('Pending')
+  expect(links[2]).toHaveTextContent('Accepted')
   expect(within(main).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent))
     .toEqual(['Tomorrow', 'Today'])
   expect(within(main).queryByText('Band 1 schedule')).not.toBeInTheDocument()
 })
 
-it('shows loading, named partial failures, and targeted Retry with usable events', () => {
+it('shows loading, named partial failures with incomplete coverage notice, and targeted Retry with usable events', () => {
   const retry = vi.fn()
   useUpcomingAcrossBands.mockReturnValue(result({ status: 'loading' }))
   const { rerender } = render(<MemoryRouter><main><Datebook /></main></MemoryRouter>)
@@ -74,30 +81,38 @@ it('shows loading, named partial failures, and targeted Retry with usable events
     failedBands: [{ band: band(1, 'Band 1'), retry, isFetching: false }] }))
   rerender(<MemoryRouter><main><Datebook /></main></MemoryRouter>)
   expect(screen.getByRole('alert')).toHaveTextContent('Band 1')
+  expect(screen.getByRole('alert')).toHaveTextContent(/incomplete|missing/i)
   expect(screen.getByRole('link', { name: /Event 3/ })).toHaveAttribute('href', '/bands/2/events/3')
   screen.getByRole('button', { name: 'Retry Band 1' }).click()
   expect(retry).toHaveBeenCalledOnce()
 })
 
-it('distinguishes complete failure, empty results, and zero bands', () => {
+it('distinguishes complete failure, partial empty results, full empty invitations, and zero bands', () => {
   const retry = vi.fn()
   useUpcomingAcrossBands.mockReturnValue(result({ status: 'error',
     failedBands: [{ band: band(1, 'Band 1'), retry, isFetching: false }] }))
   const { rerender } = render(<MemoryRouter><main><Datebook /></main></MemoryRouter>)
   expect(screen.getByText('We couldn’t load your datebook. Retry a band below.')).toBeInTheDocument()
-  expect(screen.queryByText('No upcoming events.')).not.toBeInTheDocument()
+  expect(screen.queryByText(/No upcoming invitations/)).not.toBeInTheDocument()
+
   useUpcomingAcrossBands.mockReturnValue(result({ status: 'partial',
     failedBands: [{ band: band(1, 'Band 1'), retry, isFetching: false }] }))
   rerender(<MemoryRouter><main><Datebook /></main></MemoryRouter>)
-  expect(screen.getByText('No upcoming events.')).toBeInTheDocument()
+  expect(screen.getByText('No upcoming invitations in the bands that loaded.')).toBeInTheDocument()
   expect(screen.getByRole('navigation', { name: 'Band schedules' })).toHaveTextContent('Band 2 schedule')
+
+  useUpcomingAcrossBands.mockReturnValue(result({ status: 'success', events: [] }))
+  rerender(<MemoryRouter><main><Datebook /></main></MemoryRouter>)
+  expect(screen.getByText('No upcoming invitations.')).toBeInTheDocument()
+  expect(screen.getByRole('navigation', { name: 'Band schedules' })).toHaveTextContent('Band 1 schedule')
+
   useUpcomingAcrossBands.mockReturnValue(result({ bands: { data: [] } }))
   rerender(<MemoryRouter><main><Datebook /></main></MemoryRouter>)
-  expect(screen.queryByText('No upcoming events.')).not.toBeInTheDocument()
+  expect(screen.queryByText(/No upcoming invitations/)).not.toBeInTheDocument()
 })
 
 it('advances at the next event start and browser-local midnight without refetching', async () => {
-  const later = entry(2, 6, '2030-09-17', '13:00', '2030-09-17T13:00:00Z')
+  const later = entry(2, 6, '2030-09-17', '13:00', '2030-09-17T13:00:00Z', { status: 'accepted' })
   useUpcomingAcrossBands.mockImplementation((now) => result({ events: [first, second, later].filter(({ start }) => start > now) }))
   mount()
   expect(screen.getByRole('link', { name: /Event 3/ })).toBeInTheDocument()

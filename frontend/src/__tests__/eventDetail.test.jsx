@@ -192,12 +192,54 @@ it('removes Edit at the live start cutoff while keeping Delete reachable in the 
 })
 
 it('returns to band Schedule after entering detail from Datebook', async () => {
-  detail = event({ date: '2099-10-01' })
+  detail = event({ date: '2099-10-01', slots: lineupSlots({ ownStatus: 'pending' }), myInvitationId: 501, canRespond: true })
   const { router } = mount('/')
-  await userEvent.click(await screen.findByRole('link', { name: /Long rehearsal/ }))
+  const datebookLink = await screen.findByRole('link', { name: /Long rehearsal/ })
+  expect(datebookLink).toHaveTextContent('Pending')
+  await userEvent.click(datebookLink)
   await screen.findByRole('heading', { name: 'Long rehearsal' })
   await userEvent.click(screen.getByRole('link', { name: 'Back' }))
   expect(router.state.location.pathname).toBe('/bands/2')
+})
+
+it('removes a declined invitation from Datebook and restores it after accepting again', async () => {
+  detail = event({ date: '2099-10-01', slots: lineupSlots({ ownStatus: 'pending' }), myInvitationId: 501, canRespond: true })
+  respondHandler = (_path, options) => {
+    const body = JSON.parse(options.body)
+    detail = event({
+      date: '2099-10-01',
+      version: detail.version + 1,
+      slots: lineupSlots({ ownStatus: body.status, ownReason: body.declineReason ?? null }),
+      myInvitationId: 501,
+      canRespond: true,
+    })
+    return json({ event: detail })
+  }
+  const { router } = mount('/')
+  const initialLink = await screen.findByRole('link', { name: /Long rehearsal/ })
+  expect(initialLink).toHaveTextContent('Pending')
+  await userEvent.click(initialLink)
+  await screen.findByRole('heading', { name: 'Long rehearsal' })
+
+  await userEvent.click(screen.getByRole('radio', { name: 'Decline' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save response' }))
+  await screen.findByText('Response saved as Declined.')
+
+  await act(() => router.navigate('/'))
+  expect(await screen.findByText('No upcoming invitations.')).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: /Long rehearsal/ })).not.toBeInTheDocument()
+
+  // Still reachable from band schedule for re-acceptance
+  await userEvent.click(screen.getByRole('link', { name: 'The Waves schedule' }))
+  await userEvent.click(await screen.findByRole('link', { name: /Long rehearsal/ }))
+  await screen.findByRole('heading', { name: 'Long rehearsal' })
+  await userEvent.click(screen.getByRole('radio', { name: 'Accept' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save response' }))
+  await screen.findByText('Response saved as Accepted.')
+
+  await act(() => router.navigate('/'))
+  const restoredLink = await screen.findByRole('link', { name: /Long rehearsal/ })
+  expect(restoredLink).toHaveTextContent('Accepted')
 })
 
 function lineupSlots({ includeLeaderReasons = false, ownStatus = 'declined', ownReason = 'Out of town', includeOwn = true } = {}) {

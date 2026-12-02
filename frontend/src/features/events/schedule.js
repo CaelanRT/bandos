@@ -57,18 +57,29 @@ export function isEventEditable(event, now = new Date()) {
 }
 
 export function groupEvents(events, now = new Date()) {
-  const groups = { upcoming: new Map(), past: new Map() }
+  const upcoming = []
+  const past = []
   events.forEach((event) => {
-    const classification = classifyEvent(event, now)
-    if (classification !== null) {
-      const group = groups[classification]
-      group.set(event.date, [...(group.get(event.date) ?? []), event])
-    }
+    const start = eventStartInstant(event)
+    if (start === null) return
+    const entry = { event, start: start.getTime() }
+    if (start > now) upcoming.push(entry)
+    else past.push(entry)
   })
-  return Object.fromEntries(Object.entries(groups).map(([classification, dates]) => [classification,
-    [...dates].sort(([left], [right]) => classification === 'upcoming' ? left.localeCompare(right) : right.localeCompare(left))
-      .map(([date, events]) => ({ date, label: formatDateHeading(date, now), events })),
-  ]))
+  upcoming.sort((left, right) => left.start - right.start ||
+    (left.event.bandId ?? 0) - (right.event.bandId ?? 0) || left.event.eventId - right.event.eventId)
+  past.sort((left, right) => right.start - left.start ||
+    (left.event.bandId ?? 0) - (right.event.bandId ?? 0) || left.event.eventId - right.event.eventId)
+  const groupAdjacent = (entries) => {
+    const grouped = []
+    for (const { event } of entries) {
+      const last = grouped.at(-1)
+      if (last?.date === event.date) last.events.push(event)
+      else grouped.push({ date: event.date, label: formatDateHeading(event.date, now), events: [event] })
+    }
+    return grouped
+  }
+  return { upcoming: groupAdjacent(upcoming), past: groupAdjacent(past) }
 }
 
 export function formatDateHeading(date, now = new Date()) {

@@ -29,8 +29,8 @@ function EventSection({ title, groups, bandId }) {
   const classification = title.toLowerCase()
   return <section className="schedule-section" aria-labelledby={`${classification}-events-heading`}>
     <h3 id={`${classification}-events-heading`}>{title}</h3>
-    {groups.length === 0 ? <p className="schedule-empty">No {classification} events.</p> : groups.map((group) => <section className="schedule-group" key={group.date} aria-labelledby={`${classification}-events-${group.date}`}>
-      <h4 id={`${classification}-events-${group.date}`}>{group.label}</h4>
+    {groups.length === 0 ? <p className="schedule-empty">No {classification} events.</p> : groups.map((group, index) => <section className="schedule-group" key={`${group.date}-${index}`} aria-labelledby={`${classification}-events-${group.date}-${index}`}>
+      <h4 id={`${classification}-events-${group.date}-${index}`}>{group.label}</h4>
       <ul aria-label={`${group.label} ${title.toLowerCase()} events`}>
         {group.events.map((event) => <EventRow key={event.eventId} bandId={bandId} event={event} />)}
       </ul>

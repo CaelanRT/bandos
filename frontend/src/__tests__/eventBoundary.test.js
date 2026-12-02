@@ -54,14 +54,27 @@ it('rejects unusable successful schedules and orders date groups while preservin
 })
 
 
-it("preserves backend ties and refreshes relative headings at the browser calendar boundary", () => {
+it("orders ties by canonical startsAt, bandId, and eventId and preserves cross-zone chronology", () => {
   const now = new Date(2026, 8, 16, 23, 59)
-  const tied = [event({ eventId: 9, date: "2026-09-17", startTime: "09:00", timezone: "UTC" }), event({ eventId: 2, date: "2026-09-17", startTime: "09:00", timezone: "UTC" })]
-  expect(groupEvents(tied, now).upcoming[0].events.map((item) => item.eventId)).toEqual([9, 2])
+  const tied = [
+    event({ eventId: 9, bandId: 2, date: "2026-09-17", startTime: "09:00", timezone: "UTC" }),
+    event({ eventId: 2, bandId: 2, date: "2026-09-17", startTime: "09:00", timezone: "UTC" }),
+  ]
+  expect(groupEvents(tied, now).upcoming[0].events.map((item) => item.eventId)).toEqual([2, 9])
   expect(formatDateHeading("2026-09-17", now)).toBe("Tomorrow")
   const midnight = nextBrowserCalendarBoundary(now)
   expect(midnight).toEqual(new Date(2026, 8, 17))
   expect(formatDateHeading("2026-09-17", midnight)).toBe("Today")
+
+  const crossZoneNow = new Date('2030-09-16T10:00:00.000Z')
+  const crossZone = [
+    event({ eventId: 3, bandId: 2, date: '2030-09-16', startTime: '18:00', endTime: '19:00', timezone: 'America/New_York', startsAt: '2030-09-16T22:00:00.000Z', endsAt: '2030-09-16T23:00:00.000Z' }),
+    event({ eventId: 4, bandId: 2, date: '2030-09-17', startTime: '01:00', endTime: '02:00', timezone: 'Asia/Tokyo', startsAt: '2030-09-16T16:00:00.000Z', endsAt: '2030-09-16T17:00:00.000Z' }),
+    event({ eventId: 5, bandId: 2, date: '2030-09-16', startTime: '12:00', endTime: '13:00', timezone: 'UTC', startsAt: '2030-09-16T12:00:00.000Z', endsAt: '2030-09-16T13:00:00.000Z' }),
+  ]
+  const grouped = groupEvents(crossZone, crossZoneNow)
+  expect(grouped.upcoming.map((group) => [group.date, group.events.map((item) => item.eventId)]))
+    .toEqual([['2030-09-16', [5]], ['2030-09-17', [4]], ['2030-09-16', [3]]])
 })
 
 it.each(['America/Los_Angeles', 'Pacific/Kiritimati', 'UTC'])('formats the stored detail date without a day shift in %s', (timezone) => {
