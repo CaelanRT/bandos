@@ -1,25 +1,27 @@
 import { useEffect, useState } from 'react'
 import { focusManager } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
+import { formatInvitationStatus } from '../events/lineupForm.js'
 import { formatLocalTime, nextBrowserCalendarBoundary } from '../events/schedule.js'
 import { useUpcomingAcrossBands } from './queries.js'
 import { groupDatebookEvents } from './grouping.js'
 
 function EventLink({ entry, featured = false }) {
-  const { band, event } = entry
+  const { band, event, invitation } = entry
   return <Link className={featured ? 'datebook-event datebook-featured' : 'datebook-event'}
     to={`/bands/${band.bandId}/events/${event.eventId}`}>
     <span className="datebook-event-time"><time dateTime={event.date}>{event.date}</time><span className="datebook-event-separator"> · </span><time dateTime={event.startTime}>{formatLocalTime(event.startTime)}</time></span>
     <strong className="datebook-event-name">{event.name}</strong>
     <span className="datebook-event-band">{band.name} · {event.type === 'rehearsal' ? 'Rehearsal' : 'Performance'}</span>
     <span className="datebook-event-place">{event.location}</span>
+    <span className={`datebook-event-status datebook-event-status-${invitation.status}`}>{formatInvitationStatus(invitation.status)}</span>
   </Link>
 }
 
 function FailedBands({ failures }) {
   if (failures.length === 0) return null
   return <div className="datebook-alert" role="alert">
-    <p>Couldn’t load events for {failures.map(({ band }) => band.name).join(', ')}.</p>
+    <p>Couldn’t load invitations for {failures.map(({ band }) => band.name).join(', ')}. Some invitations may be missing.</p>
     <ul>{failures.map(({ band, retry, isFetching }) => <li key={band.bandId}>
       {band.name}{' '}
       <button type="button" disabled={isFetching} onClick={() => retry()}>
@@ -77,7 +79,7 @@ export function Datebook() {
         </section>)}
       </section>}
     </> : datebook.bands.data?.length === 0 ? null : <div className="datebook-empty">
-      <p>No upcoming events.</p>
+      <p>{datebook.failedBands.length > 0 ? 'No upcoming invitations in the bands that loaded.' : 'No upcoming invitations.'}</p>
       {datebook.bands.data && <nav aria-label="Band schedules">
         <ul>{datebook.bands.data.map((band) => <li key={band.bandId}>
           <Link to={`/bands/${band.bandId}`}>{band.name} schedule</Link>

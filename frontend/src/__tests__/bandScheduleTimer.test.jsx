@@ -9,7 +9,15 @@ import { useEvents } from '../features/events/queries.js'
 
 vi.mock('../features/events/queries.js', () => ({ useEvents: vi.fn() }))
 
-const event = (changes = {}) => ({ eventId: 8, name: 'Boundary rehearsal', type: 'rehearsal', date: '2030-09-16', startTime: '12:01', endTime: '13:00', timezone: 'UTC', location: 'Studio', ...changes })
+const event = (changes = {}) => ({
+  eventId: 8, bandId: 2, name: 'Boundary rehearsal', type: 'rehearsal',
+  date: '2030-09-16', startTime: '12:01', endTime: '13:00', timezone: 'UTC', location: 'Studio',
+  description: null, version: 1, hideFromUninvited: false,
+  startsAt: '2030-09-16T12:01:00.000Z', endsAt: '2030-09-16T13:00:00.000Z',
+  slots: [], myInvitationId: null, canManage: false, canRespond: false,
+  createdByUserId: 4, isActive: true, createdAt: 'opaque', updatedAt: 'opaque',
+  ...changes,
+})
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -38,7 +46,7 @@ it('reclassifies at the next event boundary without refetching', async () => {
 
 it('refreshes presentation from the current clock when the window regains focus', () => {
   vi.setSystemTime(new Date('2030-09-16T23:59:00Z'))
-  useEvents.mockReturnValue({ data: [event({ date: '2030-09-17', startTime: '12:00' })], isPending: false, isError: false, isFetching: false, refetch: vi.fn() })
+  useEvents.mockReturnValue({ data: [event({ date: '2030-09-17', startTime: '12:00', startsAt: '2030-09-17T12:00:00.000Z', endsAt: '2030-09-17T13:00:00.000Z' })], isPending: false, isError: false, isFetching: false, refetch: vi.fn() })
   render(<MemoryRouter><BandSchedule bandId={2} /></MemoryRouter>)
   expect(screen.getByRole('heading', { name: 'Tomorrow' })).toBeInTheDocument()
 
@@ -46,4 +54,20 @@ it('refreshes presentation from the current clock when the window regains focus'
   act(() => { focusManager.setFocused(false); focusManager.setFocused(true) })
 
   expect(screen.getByRole('heading', { name: 'Today' })).toBeInTheDocument()
+})
+
+it('uses canonical startsAt rather than local wall time for live reclassification', async () => {
+  vi.setSystemTime(new Date('2030-09-16T11:59:30Z'))
+  const refetch = vi.fn()
+  useEvents.mockReturnValue({
+    data: [event({ date: '2030-09-16', startTime: '15:00', startsAt: '2030-09-16T12:00:00.000Z', endsAt: '2030-09-16T13:00:00.000Z' })],
+    isPending: false, isError: false, isFetching: false, refetch,
+  })
+  render(<MemoryRouter><BandSchedule bandId={2} /></MemoryRouter>)
+  expect(screen.getByRole('list', { name: 'Today upcoming events' })).toBeInTheDocument()
+
+  await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
+
+  expect(screen.getByRole('list', { name: 'Today past events' })).toBeInTheDocument()
+  expect(refetch).not.toHaveBeenCalled()
 })

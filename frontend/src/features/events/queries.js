@@ -43,7 +43,7 @@ export function useEvent(bandId, eventId, loadSource) {
 export function useEvents(bandId, loadSource) {
   const { authenticatedRequest } = useSession()
   const client = useQueryClient()
-  const query = useActivityQuery({ ...eventListOptions(authenticatedRequest, bandId), loadSource })
+  const query = useActivityQuery({ ...eventListOptions(authenticatedRequest, bandId, client), loadSource })
 
   useEffect(() => {
     if (bandId === null || query.error?.code !== 'BAND_NOT_FOUND') return undefined
@@ -55,9 +55,24 @@ export function useEvents(bandId, loadSource) {
   return query
 }
 
-export function eventListOptions(request, bandId) {
+function pruneAbsentEventDetails(client, bandId, events) {
+  if (!client) return
+  const visibleIds = new Set(events.map((event) => event.eventId))
+  for (const [queryKey, data] of client.getQueriesData({ queryKey: ['private', 'band', bandId, 'event'] })) {
+    const cachedEventId = queryKey[4]
+    if (typeof cachedEventId === 'number' && data !== null && data !== undefined && !visibleIds.has(cachedEventId)) {
+      client.removeQueries({ queryKey, exact: true })
+    }
+  }
+}
+
+export function eventListOptions(request, bandId, client) {
   return { ...freshness, queryKey: eventKeys.list(bandId), enabled: bandId !== null,
-    queryFn: ({ signal, activity }) => getEvents(activity === 'user' ? userActivityRequest(request) : request, bandId, signal) }
+    queryFn: async ({ signal, activity }) => {
+      const events = await getEvents(activity === 'user' ? userActivityRequest(request) : request, bandId, signal)
+      pruneAbsentEventDetails(client, bandId, events)
+      return events
+    } }
 }
 
 export async function cacheCreatedEvent(client, event, signal) {

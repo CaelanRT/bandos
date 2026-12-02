@@ -9,10 +9,17 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { routes } from '../app/routes.jsx'
 import { SessionBoundary } from '../app/SessionBoundary.jsx'
 import { createBandosQueryClient } from '../app/queryClient.js'
+import { eventKeys } from '../features/bands/queries.js'
+import { resolveLocalDateTime } from '../features/events/schedule.js'
 
 const user = { user_id: 17, username: 'alex', first_name: 'Alex', last_name: 'Rivera', email: 'alex@example.com', plan: 'free', is_active: true, version: 1, email_verified_at: null, pending_email: null, created_at: 'opaque' }
 const band = (role = 'member') => ({ bandId: 2, name: 'The Waves', currentUserRole: role, version: 1, instruments: [{ instrumentId: 1, name: 'Guitar' }], instrumentation: [{ slotId: 1, instrumentId: 1, label: 'Guitar', position: 0 }], defaultLineup: null, isActive: true, createdAt: 'opaque', members: [] })
-const event = (changes = {}) => ({ eventId: 8, bandId: 2, name: 'Long rehearsal', type: 'rehearsal', date: '2030-09-16', startTime: '15:05', endTime: '16:35', timezone: 'UTC', location: 'A very long rehearsal room location', description: 'Bring charts.', version: 1, hideFromUninvited: false, startsAt: '2030-09-16T15:05:00.000Z', endsAt: '2030-09-16T16:35:00.000Z', slots: [], myInvitationId: null, canManage: false, canRespond: false, createdByUserId: 4, isActive: true, createdAt: 'opaque', updatedAt: 'opaque', ...changes })
+const event = (changes = {}) => {
+  const base = { eventId: 8, bandId: 2, name: 'Long rehearsal', type: 'rehearsal', date: '2030-09-16', startTime: '15:05', endTime: '16:35', timezone: 'UTC', location: 'A very long rehearsal room location', description: 'Bring charts.', version: 1, hideFromUninvited: false, slots: [], myInvitationId: null, canManage: false, canRespond: false, createdByUserId: 4, isActive: true, createdAt: 'opaque', updatedAt: 'opaque', ...changes }
+  const startsAt = changes.startsAt ?? resolveLocalDateTime(base.date, base.startTime, base.timezone)?.toISOString() ?? '2030-09-16T15:05:00.000Z'
+  const endsAt = changes.endsAt ?? resolveLocalDateTime(base.date, base.endTime, base.timezone)?.toISOString() ?? '2030-09-16T16:35:00.000Z'
+  return { ...base, startsAt, endsAt }
+}
 const json = (data) => new Response(JSON.stringify({ data }), { status: 200 })
 const failure = (code, status) => new Response(JSON.stringify({ error: { code, message: 'Failed' } }), { status })
 const deferred = () => {
@@ -132,4 +139,31 @@ it('does not retain a late event-list response after leaving Schedule', async ()
 
   expect(screen.queryByRole('link', { name: /Late rehearsal/ })).not.toBeInTheDocument()
   expect(client.getQueryData(['private', 'band', 2, 'events'])).toBeUndefined()
+})
+
+it('keeps unassigned and Declined events visible in band schedule while Datebook stays empty, and prunes hidden cached detail', async () => {
+  const declinedSlot = {
+    slotId: 11, templateSlotId: 1, instrumentId: 1, instrumentName: 'Guitar', label: 'Guitar', position: 0,
+    invitation: { invitationId: 501, userId: 17, username: 'alex', firstName: 'Alex', lastName: 'Rivera', status: 'declined', respondedAt: '2030-09-01T10:00:00.000Z', declineReason: 'Busy' },
+  }
+  events = [
+    event({ eventId: 20, name: 'Open band jam', myInvitationId: null }),
+    event({ eventId: 21, name: 'Declined gig', type: 'performance', slots: [declinedSlot], myInvitationId: 501, canRespond: true }),
+  ]
+  const client = createBandosQueryClient()
+  client.setDefaultOptions({ ...client.getDefaultOptions(), queries: { ...client.getDefaultOptions().queries, retryDelay: 0 } })
+  clients.push(client)
+  client.setQueryData(eventKeys.detail(2, 99), event({ eventId: 99, name: 'Secret hidden rehearsal', hideFromUninvited: true }))
+
+  const router = createMemoryRouter(routes, { initialEntries: ['/'] })
+  render(<QueryClientProvider client={client}><SessionBoundary><RouterProvider router={router} /></SessionBoundary></QueryClientProvider>)
+
+  // Musician datebook is empty (no pending/accepted invitations), and cached hidden detail was pruned
+  expect(await screen.findByText('No upcoming invitations.')).toBeInTheDocument()
+  expect(client.getQueryData(eventKeys.detail(2, 99))).toBeUndefined()
+
+  // Band schedule still shows both unassigned and declined events
+  await userEvent.click(screen.getByRole('link', { name: 'The Waves schedule' }))
+  expect(await screen.findByRole('link', { name: /Open band jam/ })).toHaveAttribute('href', '/bands/2/events/20')
+  expect(screen.getByRole('link', { name: /Declined gig/ })).toHaveAttribute('href', '/bands/2/events/21')
 })

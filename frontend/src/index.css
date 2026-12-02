@@ -651,7 +651,7 @@ main {
 
 .datebook-event {
   display: grid;
-  grid-template-columns: minmax(8.5rem, 0.8fr) minmax(9rem, 1.5fr) minmax(8rem, 1fr) minmax(7rem, 1fr);
+  grid-template-columns: minmax(8.5rem, 0.8fr) minmax(9rem, 1.5fr) minmax(8rem, 1fr) minmax(7rem, 1fr) auto;
   gap: 0.25rem 1rem;
   align-items: baseline;
   padding: 0.875rem 0;
@@ -667,6 +667,16 @@ main {
 .datebook-event-time { font-variant-numeric: tabular-nums; }
 .datebook-event-band, .datebook-event-place { color: var(--graphite); }
 .datebook-event-name { font-weight: 600; }
+.datebook-event-status {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--rule);
+  color: var(--ink);
+  justify-self: end;
+  white-space: nowrap;
+}
+.datebook-event-status-pending { border-style: dashed; }
 
 .datebook-home { max-width: 76rem; }
 .datebook-home > h1 { margin: 0 0 2.5rem; }
@@ -683,7 +693,7 @@ main {
 
 .datebook-featured {
   grid-template-columns: minmax(10rem, 0.7fr) minmax(0, 1.5fr);
-  grid-template-rows: auto auto auto;
+  grid-template-rows: auto auto auto auto;
   gap: 0.375rem 2rem;
   align-items: start;
   padding: 2rem;
@@ -693,7 +703,7 @@ main {
 }
 .datebook-featured:hover { color: white; background: #603128; }
 .datebook-featured .datebook-event-time {
-  grid-row: 1 / 4;
+  grid-row: 1 / 5;
   font-size: clamp(1.5rem, 3vw, 2.5rem);
   line-height: 1.1;
   font-weight: 600;
@@ -703,6 +713,12 @@ main {
 .datebook-featured .datebook-event-separator { display: none; }
 .datebook-featured .datebook-event-name { font-size: clamp(1.5rem, 2.5vw, 2.25rem); line-height: 1.15; }
 .datebook-featured .datebook-event-band, .datebook-featured .datebook-event-place { color: #f4e7e0; }
+.datebook-featured .datebook-event-status {
+  justify-self: start;
+  margin-block-start: 0.25rem;
+  color: var(--surface);
+  border-color: rgba(244, 231, 224, 0.65);
+}
 .datebook-message, .datebook-empty { max-width: 38rem; padding-block: 2rem; }
 .datebook-empty::before {
   content: '';
@@ -725,6 +741,7 @@ main {
   .datebook-event:not(.datebook-featured) { grid-template-columns: minmax(7.5rem, 0.7fr) minmax(0, 1.3fr); }
   .datebook-event:not(.datebook-featured) .datebook-event-band { grid-column: 2; }
   .datebook-event:not(.datebook-featured) .datebook-event-place { grid-column: 2; }
+  .datebook-event:not(.datebook-featured) .datebook-event-status { grid-column: 2; justify-self: start; }
 }
 
 @media (max-width: 36rem) {
@@ -739,7 +756,8 @@ main {
   .datebook-featured .datebook-event-separator { display: inline; }
   .datebook-event:not(.datebook-featured) { grid-template-columns: 1fr; gap: 0.125rem; }
   .datebook-event:not(.datebook-featured) .datebook-event-band,
-  .datebook-event:not(.datebook-featured) .datebook-event-place { grid-column: 1; }
+  .datebook-event:not(.datebook-featured) .datebook-event-place,
+  .datebook-event:not(.datebook-featured) .datebook-event-status { grid-column: 1; justify-self: start; }
   .workspace-identity { padding-block-end: 1rem; }
   .workspace-identity h1 { font-size: 1.75rem; }
   .workspace-navigation { gap: 0 1rem; margin-block-end: 2rem; }
