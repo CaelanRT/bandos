@@ -13,11 +13,12 @@ import { bandKeys } from '../features/bands/queries.js'
 
 const fetchMock = vi.fn()
 const user = { user_id: 17, username: 'alex', first_name: 'Alex', last_name: 'Rivera',
-  email: 'alex@example.com', plan: 'free', is_active: true, version: 1, email_verified_at: null, pending_email: null, created_at: '2026-09-03T10:00:00Z' }
+  email: 'alex@example.com', plan: 'free', is_active: true, version: 1, email_verified_at: '2026-09-03T10:05:00Z', pending_email: null, created_at: '2026-09-03T10:00:00Z' }
 const response = (body, status = 200) => new Response(JSON.stringify(body), { status })
-const currentUser = () => response({ data: { user, session: sessionFixture } })
-const bands = () => response({ data: { bands: [] } })
-const failure = (code, status = 401) => response({ error: { code, message: code } }, status)
+const currentUser = (overrides = {}) => response({ data: { user: { ...user, ...overrides }, session: sessionFixture } })
+const bands = (list = []) => response({ data: { bands: list } })
+const failure = (code, status = 401, details) => response({ error: { code, message: code, ...(details !== undefined ? { details } : {}) } }, status)
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function renderAccount() {
   const router = createMemoryRouter(routes, { initialEntries: ['/', '/account'], initialIndex: 1 })
@@ -50,15 +51,18 @@ it('explains the effects and returns focus on Cancel and Escape', async () => {
   renderAccount()
   const { trigger, dialog } = await openDialog()
   expect(dialog).toHaveTextContent('@alex')
-  expect(dialog).toHaveTextContent('Your access will end')
-  expect(dialog).toHaveTextContent('active band member lists')
-  expect(dialog).toHaveTextContent('Existing band and event records will remain')
+  expect(dialog).toHaveTextContent('Your access will end on all devices')
+  expect(dialog).toHaveTextContent('current band memberships, upcoming event assignments, and open-poll participation')
+  expect(dialog).toHaveTextContent('Historical band, event, and closed-poll records will remain')
+  expect(dialog).toHaveTextContent('Bands you lead are not deleted automatically')
   expect(within(dialog).getByLabelText('Current password')).toHaveFocus()
+  await userEvent.type(within(dialog).getByLabelText('Current password'), 'ephemeral')
   await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(trigger).toHaveFocus()
   await userEvent.click(trigger)
   const reopened = screen.getByRole('dialog')
+  expect(within(reopened).getByLabelText('Current password')).toHaveValue('')
   await userEvent.keyboard('{Escape}')
   // jsdom does not implement the native dialog cancel event.
   reopened.dispatchEvent(new Event('cancel', { bubbles: true, cancelable: true }))
@@ -67,7 +71,7 @@ it('explains the effects and returns focus on Cancel and Escape', async () => {
   expect(fetchMock.mock.calls.some(([, options]) => options.method === 'DELETE')).toBe(false)
 })
 
-it('blocks an empty password, keeps a wrong password correctable, and sends the exact untrimmed body', async () => {
+it('blocks an empty password, keeps a wrong password correctable, and sends the exact untrimmed body with a UUID key', async () => {
   renderAccount()
   const { dialog } = await openDialog()
   const password = within(dialog).getByLabelText('Current password')
@@ -82,9 +86,179 @@ it('blocks an empty password, keeps a wrong password correctable, and sends the 
   const passwordError = await within(dialog).findByText('That password is incorrect. Try again.')
   expect(passwordError).toHaveFocus()
   expect(password).toHaveValue(' wrong ')
+  expect(screen.getByRole('heading', { name: 'Account' })).toBeInTheDocument()
   const deletes = fetchMock.mock.calls.filter(([, options]) => options.method === 'DELETE')
   expect(deletes).toHaveLength(1)
   expect(JSON.parse(deletes[0][1].body)).toEqual({ expectedVersion: 1, password: ' wrong ' })
+  expect(deletes[0][1].headers.get('Idempotency-Key')).toMatch(UUID_PATTERN)
+})
+
+it('ends the session on AUTHENTICATION_REQUIRED without claiming deactivation', async () => {
+  const { router, client } = renderAccount()
+  const { dialog } = await openDialog()
+  client.setQueryData(bandKeys.detail(8), { bandId: 8, members: [] })
+  fetchMock.mockImplementation((url, options) => Promise.resolve(options.method === 'DELETE'
+    ? failure('AUTHENTICATION_REQUIRED', 401) : url.endsWith('/bands') ? bands() : currentUser()))
+  await userEvent.type(within(dialog).getByLabelText('Current password'), 'secret')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Deactivate account' }))
+  expect(await screen.findByRole('heading', { name: 'Login' })).toBeInTheDocument()
+  expect(screen.getByText('Your session expired. Log in to continue.')).toBeInTheDocument()
+  expect(screen.queryByText(/deactivated/i)).not.toBeInTheDocument()
+  expect(router.state.location.pathname).toBe('/login')
+  expect(client.getQueryData(bandKeys.detail(8))).toBeUndefined()
+})
+
+it('renders blocking owned bands with safe Settings links, supports transfer and return, and requires a deliberate later submit', async () => {
+  const leaderMember = { userId: 17, username: 'alex', firstName: 'Alex', lastName: 'Rivera', role: 'leader', instrumentIds: [1] }
+  const successorMember = { userId: 22, username: 'jamie', firstName: 'Jamie', lastName: 'Chen', role: 'member', instrumentIds: [1] }
+  let brassBand = {
+    bandId: 10, name: 'Midnight Brass', currentUserRole: 'leader', version: 3, isActive: true, createdAt: '2026-09-03T10:00:00Z',
+    instruments: [{ instrumentId: 1, name: 'Trumpet' }],
+    instrumentation: [{ slotId: 1, instrumentId: 1, label: 'Trumpet', position: 0 }],
+    defaultLineup: null,
+    members: [leaderMember, successorMember],
+  }
+  let quartetBand = {
+    bandId: 14, name: 'Velvet Quartet', currentUserRole: 'leader', version: 2, isActive: true, createdAt: '2026-09-03T10:00:00Z',
+    instruments: [{ instrumentId: 2, name: 'Violin' }],
+    instrumentation: [{ slotId: 2, instrumentId: 2, label: 'Violin', position: 0 }],
+    defaultLineup: null,
+    members: [leaderMember],
+  }
+  let blocking = [{ bandId: 10, name: 'Midnight Brass' }, { bandId: 14, name: 'Velvet Quartet' }]
+
+  fetchMock.mockImplementation(async (url, options = {}) => {
+    const path = new URL(url).pathname.replace('/api/v1', '')
+    if (path === '/users/me' && options.method === 'DELETE') {
+      if (blocking.length > 0) {
+        return failure('LEADERSHIP_TRANSFER_REQUIRED', 409, { bands: blocking })
+      }
+      return response({ data: { message: 'Account deactivated' } })
+    }
+    if (path === '/users/me') return currentUser()
+    if (path === '/bands') return bands([brassBand, quartetBand].filter(Boolean))
+    if (path === '/bands/10') return response({ data: { band: brassBand } })
+    if (path === '/bands/10/events') return response({ data: { events: [] } })
+    if (path === '/bands/10/ownership' && options.method === 'POST') {
+      brassBand = {
+        ...brassBand,
+        version: brassBand.version + 1,
+        currentUserRole: 'member',
+        members: brassBand.members.map((item) => ({ ...item, role: item.userId === 22 ? 'leader' : 'member' })),
+      }
+      blocking = blocking.filter((item) => item.bandId !== 10)
+      return response({ data: { band: brassBand } })
+    }
+    if (path === '/bands/14') return response({ data: { band: quartetBand } })
+    if (path === '/bands/14/events') return response({ data: { events: [] } })
+    if (path === '/bands/14' && options.method === 'DELETE') {
+      quartetBand = null
+      blocking = blocking.filter((item) => item.bandId !== 14)
+      return response({ data: { message: 'Band deleted' } })
+    }
+    return currentUser()
+  })
+
+  const { router, client } = renderAccount()
+  client.setQueryData(bandKeys.detail(10), brassBand)
+  const { dialog } = await openDialog()
+  await userEvent.type(within(dialog).getByLabelText('Current password'), 'secret')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Deactivate account' }))
+
+  const brassLink = await within(dialog).findByRole('link', { name: 'Open Midnight Brass settings' })
+  const quartetLink = within(dialog).getByRole('link', { name: 'Open Velvet Quartet settings' })
+  expect(brassLink).toHaveAttribute('href', '/bands/10/settings')
+  expect(quartetLink).toHaveAttribute('href', '/bands/14/settings')
+  expect(dialog).toHaveTextContent('Midnight Brass')
+  expect(dialog).toHaveTextContent('Velvet Quartet')
+  expect(screen.getByRole('heading', { name: 'Account' })).toBeInTheDocument()
+
+  // Follow the first blocking band's Settings link and transfer ownership.
+  await userEvent.click(brassLink)
+  expect(await screen.findByRole('heading', { name: 'Transfer ownership' })).toBeInTheDocument()
+  expect(router.state.location.pathname).toBe('/bands/10/settings')
+  await userEvent.selectOptions(screen.getByLabelText('New band leader'), '22')
+  await userEvent.click(screen.getByRole('button', { name: 'Transfer ownership' }))
+  const transferDialog = await screen.findByRole('dialog', { name: /Transfer ownership/i })
+  await userEvent.click(within(transferDialog).getByRole('button', { name: 'Transfer ownership' }))
+  await waitFor(() => expect(router.state.location.pathname).toBe('/bands/10'))
+
+  // Clear the remaining band obligation as well, then return to Account.
+  blocking = []
+  await act(async () => {
+    await router.navigate('/account')
+  })
+  const { dialog: retryDialog } = await openDialog()
+  // Password was cleared on navigation and deactivation did not auto-submit.
+  expect(within(retryDialog).getByLabelText('Current password')).toHaveValue('')
+  expect(fetchMock.mock.calls.filter(([, options]) => options.method === 'DELETE')).toHaveLength(1)
+
+  await userEvent.type(within(retryDialog).getByLabelText('Current password'), 'secret')
+  await userEvent.click(within(retryDialog).getByRole('button', { name: 'Deactivate account' }))
+  expect(await screen.findByText('Your account has been deactivated. All devices were signed out.')).toBeInTheDocument()
+  expect(router.state.location.pathname).toBe('/login')
+  expect(client.getQueryData(bandKeys.detail(10))).toBeUndefined()
+
+  const deletes = fetchMock.mock.calls.filter(([, options]) => options.method === 'DELETE')
+  expect(deletes).toHaveLength(2)
+  expect(JSON.parse(deletes[0][1].body)).toEqual({ expectedVersion: 1, password: 'secret' })
+  expect(JSON.parse(deletes[1][1].body)).toEqual({ expectedVersion: 1, password: 'secret' })
+  expect(deletes[0][1].headers.get('Idempotency-Key')).toMatch(UUID_PATTERN)
+  expect(deletes[1][1].headers.get('Idempotency-Key')).toMatch(UUID_PATTERN)
+  expect(deletes[1][1].headers.get('Idempotency-Key')).not.toBe(deletes[0][1].headers.get('Idempotency-Key'))
+})
+
+it('handles STALE_VERSION with explicit reload and sends the reloaded version on deliberate retry', async () => {
+  let latestVersion = 1
+  let staleOnce = true
+  fetchMock.mockImplementation((url, options = {}) => {
+    if (options.method === 'DELETE') {
+      if (staleOnce) {
+        staleOnce = false
+        latestVersion = 2
+        return Promise.resolve(failure('STALE_VERSION', 409))
+      }
+      return Promise.resolve(response({ data: { message: 'Account deactivated' } }))
+    }
+    return Promise.resolve(url.endsWith('/bands') ? bands() : currentUser({ version: latestVersion }))
+  })
+
+  renderAccount()
+  const { dialog } = await openDialog()
+  await userEvent.type(within(dialog).getByLabelText('Current password'), 'secret')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Deactivate account' }))
+  await within(dialog).findByRole('button', { name: 'Reload latest' })
+  expect(screen.queryByText(/deactivated/i)).not.toBeInTheDocument()
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Reload latest' }))
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Discard changes and reload' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(screen.getByRole('heading', { name: 'Account' })).toBeInTheDocument()
+
+  const { dialog: reloadedDialog } = await openDialog()
+  expect(within(reloadedDialog).getByLabelText('Current password')).toHaveValue('')
+  await userEvent.type(within(reloadedDialog).getByLabelText('Current password'), 'secret')
+  await userEvent.click(within(reloadedDialog).getByRole('button', { name: 'Deactivate account' }))
+  expect(await screen.findByText('Your account has been deactivated. All devices were signed out.')).toBeInTheDocument()
+
+  const deletes = fetchMock.mock.calls.filter(([, options]) => options.method === 'DELETE')
+  expect(deletes).toHaveLength(2)
+  expect(JSON.parse(deletes[0][1].body)).toEqual({ expectedVersion: 1, password: 'secret' })
+  expect(JSON.parse(deletes[1][1].body)).toEqual({ expectedVersion: 2, password: 'secret' })
+  expect(deletes[1][1].headers.get('Idempotency-Key')).not.toBe(deletes[0][1].headers.get('Idempotency-Key'))
+})
+
+it('retains authorized context on VALIDATION_ERROR without claiming deactivation', async () => {
+  renderAccount()
+  const { dialog } = await openDialog()
+  fetchMock.mockImplementation((url, options) => Promise.resolve(options.method === 'DELETE'
+    ? failure('VALIDATION_ERROR', 400, [{ field: 'password', message: 'Password is required.' }])
+    : url.endsWith('/bands') ? bands() : currentUser()))
+  await userEvent.type(within(dialog).getByLabelText('Current password'), 'secret')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Deactivate account' }))
+  const fieldError = await within(dialog).findByText('Password is required.')
+  expect(fieldError).toHaveFocus()
+  expect(screen.getByRole('heading', { name: 'Account' })).toBeInTheDocument()
+  expect(screen.queryByText(/deactivated/i)).not.toBeInTheDocument()
 })
 
 it('prevents duplicate submission and navigation while pending', async () => {
@@ -117,7 +291,7 @@ it('clears private state and replaces Account with Login after confirmed deactiv
     : url.endsWith('/bands') ? bands() : currentUser()))
   await userEvent.type(within(dialog).getByLabelText('Current password'), 'secret')
   await userEvent.click(within(dialog).getByRole('button', { name: 'Deactivate account' }))
-  expect(await screen.findByText('Your account has been deactivated.')).toBeInTheDocument()
+  expect(await screen.findByText('Your account has been deactivated. All devices were signed out.')).toBeInTheDocument()
   expect(router.state.location.pathname).toBe('/login')
   expect(router.state.historyAction).toBe('REPLACE')
   expect(client.getQueryData(bandKeys.detail(8))).toBeUndefined()
@@ -170,5 +344,5 @@ it('signs out without claiming deactivation if same-intent recovery finds no ses
   fetchMock.mockImplementation((url) => Promise.resolve(url.endsWith('/bands') ? bands() : failure('AUTHENTICATION_REQUIRED')))
   await userEvent.click(screen.getByRole('button', { name: 'Retry same request' }))
   expect(await screen.findByRole('heading', { name: 'Login' })).toBeInTheDocument()
-  expect(screen.queryByText('Your account has been deactivated.')).not.toBeInTheDocument()
+  expect(screen.queryByText(/deactivated/i)).not.toBeInTheDocument()
 })
