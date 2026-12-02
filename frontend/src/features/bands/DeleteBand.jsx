@@ -95,7 +95,7 @@ export function DeleteBand({ band, disabled, setPending, onUnresolvedChange, all
       onKeyDown={(event) => { if (event.key === 'Escape') event.stopPropagation() }}
       onCancel={(event) => { event.preventDefault(); if (!submitting.current) setOpen(false) }}>
       <h2 id="delete-title">Delete {band.name}?</h2>
-      <p id="delete-description">Everyone will lose access to this band, its member list, and its events.</p>
+      <p id="delete-description">Everyone will lose access to this band, its member list, its events, and its rehearsal polls. Upcoming events and open rehearsal polls will be cancelled, with cancellation emails sent according to normal recipient rules and each musician’s notification preferences.</p>
       {busy && <p role="status">Deleting band…</p>}
       <MutationRecovery mutation={mutation} pending={busy} onRetry={() => confirm()} onReload={reloadLatest} />
       <div className="form-actions">

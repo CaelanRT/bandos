@@ -14,6 +14,10 @@ export const eventKeys = {
   list: (bandId) => ['private', 'band', bandId, 'events'],
   detail: (bandId, eventId) => ['private', 'band', bandId, 'event', eventId],
 }
+export const pollKeys = {
+  list: (bandId) => ['private', 'band', bandId, 'polls'],
+  detail: (bandId, pollId) => ['private', 'band', bandId, 'poll', pollId],
+}
 // Future band resources append their resource name to this same prefix.
 export const isBandQuery = (query, bandId) => query.queryKey[0] === 'private' &&
   query.queryKey[1] === 'band' && query.queryKey[2] === bandId
@@ -69,11 +73,16 @@ function bandOptions(client, authenticatedRequest, bandId) {
 // Mutation coordination stays outside the form. Cancellation guards reads that
 // started before the confirmed write; the signal also guards session/unmount races.
 export async function cacheSavedBand(client, band, signal) {
+  const previousRole = client.getQueryData(bandKeys.detail(band.bandId))?.currentUserRole
   await Promise.all([
     client.cancelQueries({ queryKey: bandKeys.list }),
     client.cancelQueries({ queryKey: bandKeys.detail(band.bandId) }),
   ])
   if (signal.aborted) return false
+  if (previousRole === 'leader' && band.currentUserRole !== 'leader') {
+    await clearBandResources(client, band.bandId, signal)
+    if (signal.aborted) return false
+  }
   const { members: _members, instruments: _instruments, instrumentation: _instrumentation,
     defaultLineup: _defaultLineup, managementDenied: _denied, ...summary } = band
   client.setQueryData(bandKeys.detail(band.bandId), band)

@@ -9,7 +9,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { routes } from '../app/routes.jsx'
 import { SessionBoundary } from '../app/SessionBoundary.jsx'
 import { createBandosQueryClient } from '../app/queryClient.js'
-import { bandKeys } from '../features/bands/queries.js'
+import { bandKeys, eventKeys, pollKeys } from '../features/bands/queries.js'
 
 const user = { user_id: 17, username: 'alex', first_name: 'Alex', last_name: 'Rivera',
   email: 'alex@example.com', plan: 'free', is_active: true, version: 1, email_verified_at: null, pending_email: null, created_at: 'opaque' }
@@ -70,7 +70,8 @@ it('focuses Cancel and restores the trigger after Cancel or Escape without delet
   mount(); await enter('Draft')
   let dialog = await openDelete()
   expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus()
-  expect(within(dialog).getByText('Everyone will lose access to this band, its member list, and its events.')).toBeInTheDocument()
+  expect(within(dialog).getByText(/Upcoming events and open rehearsal polls will be cancelled, with cancellation emails sent according to normal recipient rules and each musician’s notification preferences\./)).toBeInTheDocument()
+  expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument()
   await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
   expect(screen.getByRole('button', { name: 'Delete band' })).toHaveFocus()
   dialog = await openDelete(); fireEvent(dialog, new Event('cancel', { cancelable: true }))
@@ -92,7 +93,10 @@ it('holds pending navigation, sends one versioned delete and discards a dirty re
   expect(writes()[0][1].headers.get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/i)
   await act(() => router.navigate(-1))
   expect(await screen.findByRole('button', { name: 'Discard changes' })).toBeDisabled()
-  client.setQueryData([...bandKeys.detail(2), 'events'], ['private'])
+  client.setQueryData(eventKeys.list(2), ['private'])
+  client.setQueryData(eventKeys.detail(2, 8), { eventId: 8 })
+  client.setQueryData(pollKeys.list(2), ['private poll'])
+  client.setQueryData(pollKeys.detail(2, 9), { pollId: 9 })
   detailRead = () => failure('BAND_NOT_FOUND', 404); listRead = () => json({ bands: [other] })
   await act(async () => pending.resolve(json({ message: 'Band deleted' })))
   await screen.findByText('Band deleted.')
@@ -100,7 +104,10 @@ it('holds pending navigation, sends one versioned delete and discards a dirty re
   expect(router.state.historyAction).toBe('REPLACE')
   expect(router.state.location.state?.bandDeleted).toBeUndefined()
   expect(client.getQueryData(bandKeys.detail(2))).toBeNull()
-  expect(client.getQueryData([...bandKeys.detail(2), 'events'])).toBeUndefined()
+  expect(client.getQueryData(eventKeys.list(2))).toBeUndefined()
+  expect(client.getQueryData(eventKeys.detail(2, 8))).toBeUndefined()
+  expect(client.getQueryData(pollKeys.list(2))).toBeUndefined()
+  expect(client.getQueryData(pollKeys.detail(2, 9))).toBeUndefined()
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   await act(() => router.navigate(-1))
   await screen.findByText('This band is no longer available')

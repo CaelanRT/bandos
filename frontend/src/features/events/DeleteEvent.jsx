@@ -9,8 +9,9 @@ import { useSession } from '../../app/sessionContext.js'
 import { bandKeys, checkBand, checkBands, clearBandResources, removeBandAccess } from '../bands/queries.js'
 import { deleteEvent } from './api.js'
 import { cacheDeletedEvent, reloadEvent } from './queries.js'
+import { isEventEditable } from './schedule.js'
 
-export function DeleteEvent({ bandId, eventId, event, disabled = false, editHref = null }) {
+export function DeleteEvent({ bandId, eventId, event, upcoming = isEventEditable(event), disabled = false, editHref = null }) {
   const client = useQueryClient()
   const navigate = useNavigate()
   const { authenticatedRequest } = useSession()
@@ -167,7 +168,11 @@ export function DeleteEvent({ bandId, eventId, event, disabled = false, editHref
       onKeyDown={(keyEvent) => { if (keyEvent.key === 'Escape') keyEvent.stopPropagation() }}
       onCancel={(cancelEvent) => { cancelEvent.preventDefault(); if (!submitting.current) setOpen(false) }}>
       <h2 id="delete-event-title">Delete {event.name}?</h2>
-      <p id="delete-event-description">This event will no longer be available to the band.</p>
+      <p id="delete-event-description">
+        {upcoming
+          ? 'This event will no longer be available to the band. Pending and Accepted invitees are sent cancellation emails according to their notification preferences; Declined invitees are not emailed.'
+          : 'This event will no longer be available to the band. Because this event has already started or passed, no cancellation emails will be sent.'}
+      </p>
       {busy && <p className="event-notice" role="status">Deleting event…</p>}
       {error && <p className="event-notice" role="alert">{error}</p>}
       <MutationRecovery mutation={mutation} pending={busy} onRetry={() => confirm()} onReload={reloadLatest} />

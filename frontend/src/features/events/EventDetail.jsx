@@ -65,7 +65,7 @@ export function EventDetail({ bandId, eventId, loadSource, canEdit = false }) {
       <header className="event-detail-heading">
         <div className="event-detail-title">
           <h1>{event.name}</h1>
-          {canManage && <DeleteEvent bandId={bandId} eventId={eventId} event={event}
+          {canManage && <DeleteEvent bandId={bandId} eventId={eventId} event={event} upcoming={beforeStart}
             editHref={beforeStart ? `/bands/${bandId}/events/${eventId}/edit` : null} />}
         </div>
         <p>{event.type === 'rehearsal' ? 'Rehearsal' : 'Performance'}</p>
