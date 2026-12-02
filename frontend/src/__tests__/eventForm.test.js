@@ -1,12 +1,17 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { changedEventValues, detectBrowserTimezone, emptyEventValues, normalizeEventValues, validateEventValues } from '../features/events/eventForm.js'
+import { changedEventValues, classifyScheduleEdit, detectBrowserTimezone, emptyEventValues, normalizeEventValues, validateEventValues } from '../features/events/eventForm.js'
 import {
   applyDefaultLineupToSlots,
   createEmptyLineupSlot,
+  createEventLineupSlots,
   createTemplateLineupSlots,
   eligibleMembersForSlot,
+  grandfatheredMemberForSlot,
+  isGrandfatheredAssignment,
+  isRetainedAssignment,
   MAX_LINEUP_SLOTS,
   normalizeLineupSlots,
+  summarizeLineupChanges,
   validateLineupSlots,
 } from '../features/events/lineupForm.js'
 
@@ -128,4 +133,83 @@ it('enforces slot bounds, duplicates, eligibility, and exact write slot normaliz
     { clientKey: expect.stringMatching(uuidPattern), templateSlotId: null, instrumentId: 11, label: 'Drums', userId: null },
   ])
   expect(Object.keys(normalized[0])).not.toContain('invitation')
+})
+
+it('classifies end-time, timezone-shift, timezone-alias, and non-time edits accurately', () => {
+  const originalEvent = {
+    startsAt: '2030-09-16T15:05:00.000Z',
+    endsAt: '2030-09-16T16:35:00.000Z',
+  }
+  expect(classifyScheduleEdit(future, future, originalEvent)).toBe('none')
+  expect(classifyScheduleEdit({ ...future, location: 'Main Hall' }, future, originalEvent)).toBe('detail_only')
+  expect(classifyScheduleEdit({ ...future, endTime: '17:00' }, future, originalEvent)).toBe('reconfirm')
+  expect(classifyScheduleEdit({ ...future, timezone: 'America/New_York' }, future, originalEvent)).toBe('reconfirm')
+  expect(classifyScheduleEdit({ ...future, timezone: 'Etc/UTC' }, future, originalEvent)).toBe('timezone_alias')
+  expect(classifyScheduleEdit({ ...future, timezone: 'Not/AZone' }, future, originalEvent)).toBe('invalid_time')
+})
+
+it('loads event slots with stable slotIds, immutable provenance, grandfathered eligibility, and pending change summaries', () => {
+  const loaded = createEventLineupSlots([
+    {
+      slotId: 301,
+      templateSlotId: 21,
+      instrumentId: 10,
+      instrumentName: 'Guitar',
+      label: 'Lead Guitar',
+      position: 0,
+      invitation: {
+        invitationId: 701,
+        userId: 19,
+        username: 'pat',
+        firstName: 'Pat',
+        lastName: 'Kim',
+        status: 'accepted',
+        respondedAt: '2026-01-01T00:00:00.000Z',
+      },
+    },
+    {
+      slotId: 302,
+      templateSlotId: null,
+      instrumentId: 11,
+      instrumentName: 'Drums',
+      label: 'Drums',
+      position: 1,
+      invitation: null,
+    },
+  ])
+
+  expect(isRetainedAssignment(loaded[0])).toBe(true)
+  expect(isGrandfatheredAssignment(loaded[0], members)).toBe(true)
+  expect(grandfatheredMemberForSlot(members, loaded, loaded[0])?.userId).toBe(19)
+  expect(validateLineupSlots(loaded, instruments, members).slotErrors).toEqual({})
+
+  // Changing the slot instrument breaks grandfathered retention and requires current eligibility.
+  const instrumentChanged = [{ ...loaded[0], instrumentId: '11' }, loaded[1]]
+  expect(isRetainedAssignment(instrumentChanged[0])).toBe(false)
+  expect(isGrandfatheredAssignment(instrumentChanged[0], members)).toBe(false)
+
+  // Moving Pat to a new slot on Guitar is not retained and fails eligibility.
+  const movedToNewSlot = [
+    { ...loaded[0], userId: '' },
+    { ...createEmptyLineupSlot(), instrumentId: '10', label: 'Guitar 2', userId: '19' },
+  ]
+  expect(validateLineupSlots(movedToNewSlot, instruments, members).slotErrors[movedToNewSlot[1].key]?.user).toMatch(/not eligible/i)
+
+  const replaced = [
+    { ...loaded[0], userId: '17' },
+    { ...createEmptyLineupSlot(), instrumentId: '11', label: 'Percussion', userId: '18' },
+  ]
+  const normalized = normalizeLineupSlots(replaced)
+  expect(normalized).toEqual([
+    { slotId: 301, templateSlotId: 21, instrumentId: 10, label: 'Lead Guitar', userId: 17 },
+    { clientKey: replaced[1].clientKey, templateSlotId: null, instrumentId: 11, label: 'Percussion', userId: 18 },
+  ])
+  expect(normalized[0]).not.toHaveProperty('clientKey')
+  expect(normalized[0]).not.toHaveProperty('invitation')
+  expect(normalized[0]).not.toHaveProperty('issuedInvitation')
+
+  const summary = summarizeLineupChanges(replaced, loaded, members, instruments)
+  expect(summary.some((item) => /Remove empty slot “Drums”/.test(item))).toBe(true)
+  expect(summary.some((item) => /Pending replacement.*Pat Kim.*Alex Rivera/.test(item))).toBe(true)
+  expect(summary.some((item) => /Pending invitation.*Sam Lee/.test(item))).toBe(true)
 })
