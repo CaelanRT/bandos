@@ -21,9 +21,9 @@ const event = (changes = {}) => {
   return { ...base, startsAt, endsAt }
 }
 const json = (data) => new Response(JSON.stringify({ data }), { status: 200 })
-const failure = (code, status) => new Response(JSON.stringify({ error: { code, message: 'Failed' } }), { status })
+const failure = (code, status, details) => new Response(JSON.stringify({ error: { code, message: 'Failed', ...(details ? { details } : {}) } }), { status })
 const fetchMock = vi.fn()
-let clients, role, detail, listedBands
+let clients, role, detail, listedBands, respondHandler
 
 function mount(entry = '/bands/2/events/8') {
   const client = createBandosQueryClient()
@@ -34,15 +34,20 @@ function mount(entry = '/bands/2/events/8') {
 }
 
 beforeEach(() => {
-  clients = []; role = 'member'; detail = event(); listedBands = [band(role)]; fetchMock.mockReset()
-  fetchMock.mockImplementation(async (url) => {
+  clients = []; role = 'member'; detail = event(); listedBands = [band(role)]; respondHandler = null; fetchMock.mockReset()
+  fetchMock.mockImplementation(async (url, options = {}) => {
     const path = new URL(url).pathname.replace('/api/v1', '')
+    const method = (options.method ?? 'GET').toUpperCase()
     if (path === '/users/me') return json({ user, session: sessionFixture })
     if (path === '/bands') return json({ bands: listedBands })
     if (path === '/bands/2') return json({ band: band(role) })
     if (path === '/bands/2/events') return json({ events: detail instanceof Response ? [] : [detail] })
-    if (path === '/bands/2/events/8') return detail instanceof Response ? detail.clone() : json({ event: detail })
-    throw new Error(`Unexpected request ${path}`)
+    if (path === '/bands/2/events/8' && method === 'GET') return detail instanceof Response ? detail.clone() : json({ event: detail })
+    if (/^\/bands\/2\/events\/8\/invitations\/\d+\/response$/.test(path) && method === 'PUT') {
+      if (respondHandler) return respondHandler(path, options)
+      throw new Error(`Unhandled response PUT ${path}`)
+    }
+    throw new Error(`Unexpected request ${method} ${path}`)
   })
   vi.stubGlobal('fetch', fetchMock)
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
@@ -193,4 +198,369 @@ it('returns to band Schedule after entering detail from Datebook', async () => {
   await screen.findByRole('heading', { name: 'Long rehearsal' })
   await userEvent.click(screen.getByRole('link', { name: 'Back' }))
   expect(router.state.location.pathname).toBe('/bands/2')
+})
+
+function lineupSlots({ includeLeaderReasons = false, ownStatus = 'declined', ownReason = 'Out of town', includeOwn = true } = {}) {
+  return [
+    {
+      slotId: 11, templateSlotId: 1, instrumentId: 1, instrumentName: 'Guitar', label: 'Lead Guitar', position: 0,
+      invitation: includeOwn ? {
+        invitationId: 501, userId: 17, username: 'alex', firstName: 'Alex', lastName: 'Rivera',
+        status: ownStatus, respondedAt: ownStatus === 'pending' ? null : '2026-09-10T12:00:00.000Z',
+        declineReason: ownStatus === 'declined' ? ownReason : null,
+      } : null,
+    },
+    {
+      slotId: 12, templateSlotId: 2, instrumentId: 2, instrumentName: 'Bass', label: 'Bass', position: 1,
+      invitation: {
+        invitationId: 502, userId: 22, username: 'sam', firstName: 'Sam', lastName: 'Lee',
+        status: 'declined', respondedAt: '2026-09-10T13:00:00.000Z',
+        ...(includeLeaderReasons ? { declineReason: 'Family commitment' } : {}),
+      },
+    },
+    {
+      slotId: 13, templateSlotId: 3, instrumentId: 3, instrumentName: 'Drums', label: 'Drums', position: 2,
+      invitation: {
+        invitationId: 503, userId: 25, username: 'maya', firstName: 'Maya', lastName: 'Patel',
+        status: 'accepted', respondedAt: '2026-09-10T14:00:00.000Z',
+        ...(includeLeaderReasons ? { declineReason: null } : {}),
+      },
+    },
+    {
+      slotId: 14, templateSlotId: 4, instrumentId: 4, instrumentName: 'Vocals', label: 'Lead Vocals', position: 3,
+      invitation: {
+        invitationId: 504, userId: 28, username: 'chris', firstName: 'Chris', lastName: 'Ng',
+        status: 'pending', respondedAt: null,
+        ...(includeLeaderReasons ? { declineReason: null } : {}),
+      },
+    },
+    {
+      slotId: 15, templateSlotId: 5, instrumentId: 5, instrumentName: 'Keyboards', label: 'Keyboards', position: 4,
+      invitation: null,
+    },
+  ]
+}
+
+it('shows full issued lineup, empty slots, statuses, and private decline reasons only to leader or owner', async () => {
+  // Unassigned leader sees all returned decline reasons and management controls, but no own response controls
+  role = 'leader'
+  detail = event({
+    date: '2099-10-01',
+    canManage: true,
+    canRespond: false,
+    myInvitationId: null,
+    slots: lineupSlots({ includeLeaderReasons: true, includeOwn: false }),
+  })
+  mount()
+  await screen.findByRole('heading', { name: 'Lineup' })
+  expect(screen.getByText('Lead Guitar')).toBeInTheDocument()
+  expect(screen.getAllByText('Empty slot')).toHaveLength(2)
+  expect(screen.getByText(/Sam Lee \(@sam\)/)).toBeInTheDocument()
+  expect(screen.getByText('Declined')).toBeInTheDocument()
+  expect(screen.getByText('Family commitment')).toBeInTheDocument()
+  expect(screen.getByText('Accepted')).toBeInTheDocument()
+  expect(screen.getByText('Pending')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Event settings' })).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Your invitation' })).not.toBeInTheDocument()
+
+  // Assigned member sees own decline reason and response controls, never another viewer's private reason
+  cleanup()
+  role = 'member'
+  detail = event({
+    date: '2099-10-01',
+    canManage: false,
+    canRespond: true,
+    myInvitationId: 501,
+    slots: lineupSlots({ includeLeaderReasons: false, ownStatus: 'declined', ownReason: 'Out of town' }),
+  })
+  mount()
+  await screen.findByRole('heading', { name: 'Your invitation' })
+  const memberLineup = screen.getByRole('heading', { name: 'Lineup' }).closest('section')
+  expect(within(memberLineup).getByText('Out of town')).toBeInTheDocument()
+  expect(within(memberLineup).queryByText('Family commitment')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Event settings' })).not.toBeInTheDocument()
+  expect(screen.getByRole('radio', { name: 'Decline' })).toBeChecked()
+  expect(screen.getByLabelText('Decline reason (optional)')).toHaveValue('Out of town')
+
+  // Uninvited member sees full lineup/statuses, no private reasons, no response or management controls
+  cleanup()
+  role = 'member'
+  detail = event({
+    date: '2099-10-01',
+    canManage: false,
+    canRespond: false,
+    myInvitationId: null,
+    slots: lineupSlots({ includeLeaderReasons: false, includeOwn: false }),
+  })
+  mount()
+  await screen.findByRole('heading', { name: 'Lineup' })
+  expect(screen.getByText(/Sam Lee \(@sam\)/)).toBeInTheDocument()
+  expect(screen.getByText('Declined')).toBeInTheDocument()
+  expect(screen.queryByText('Family commitment')).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Your invitation' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Event settings' })).not.toBeInTheDocument()
+})
+
+it('validates pending selection and 1,000-char decline reason without truncating, saves with keyed intent, updates caches, and clears reason on Accept', async () => {
+  role = 'leader'
+  detail = event({
+    date: '2099-10-01',
+    version: 3,
+    canManage: true,
+    canRespond: true,
+    myInvitationId: 501,
+    slots: lineupSlots({ includeLeaderReasons: true, ownStatus: 'pending', ownReason: null }),
+  })
+  const { client } = mount()
+  await screen.findByRole('heading', { name: 'Your invitation' })
+  client.setQueryData(eventKeys.list(2), [detail])
+
+  // Leader who is assigned gets both management controls and own response controls
+  expect(screen.getByRole('button', { name: 'Event settings' })).toBeInTheDocument()
+  expect(screen.getByRole('radio', { name: 'Accept' })).not.toBeChecked()
+  expect(screen.getByRole('radio', { name: 'Decline' })).not.toBeChecked()
+
+  // Pending cannot be submitted
+  await userEvent.click(screen.getByRole('button', { name: 'Save response' }))
+  expect(await screen.findByText('Choose Accept or Decline before saving your response.')).toBeInTheDocument()
+  expect(fetchMock.mock.calls.filter(([, opts]) => opts?.method === 'PUT')).toHaveLength(0)
+
+  // Oversized decline reason (>1000 chars) is preserved with error and never truncated
+  await userEvent.click(screen.getByRole('radio', { name: 'Decline' }))
+  const oversized = 'x'.repeat(1001)
+  const textarea = screen.getByLabelText('Decline reason (optional)')
+  fireEvent.change(textarea, { target: { value: oversized } })
+  expect(textarea).toHaveValue(oversized)
+  await userEvent.click(screen.getByRole('button', { name: 'Save response' }))
+  expect(await screen.findByText('Decline reason must be 1,000 characters or fewer.')).toBeInTheDocument()
+  expect(textarea).toHaveValue(oversized)
+  expect(fetchMock.mock.calls.filter(([, opts]) => opts?.method === 'PUT')).toHaveLength(0)
+
+  // Valid decline submission sends immutable invitationId, expectedVersion, Idempotency-Key, and updates detail + list caches
+  const requests = []
+  respondHandler = async (path, options) => {
+    const body = JSON.parse(options.body)
+    requests.push({ path, key: new Headers(options.headers).get('Idempotency-Key'), body })
+    detail = event({
+      date: '2099-10-01',
+      version: detail.version + 1,
+      canManage: true,
+      canRespond: true,
+      myInvitationId: 501,
+      slots: lineupSlots({
+        includeLeaderReasons: true,
+        ownStatus: body.status,
+        ownReason: body.status === 'declined' ? (body.declineReason ?? null) : null,
+      }),
+    })
+    return json({ event: detail })
+  }
+
+  fireEvent.change(textarea, { target: { value: '  Conflict with tour  ' } })
+  await userEvent.click(screen.getByRole('button', { name: 'Save response' }))
+  expect(await screen.findByText('Response saved as Declined.')).toBeInTheDocument()
+  expect(requests).toHaveLength(1)
+  expect(requests[0].path).toBe('/bands/2/events/8/invitations/501/response')
+  expect(requests[0].key).toMatch(/^[0-9a-f-]{36}$/i)
+  expect(requests[0].body).toEqual({ expectedVersion: 3, status: 'declined', declineReason: 'Conflict with tour' })
+  expect(client.getQueryData(eventKeys.detail(2, 8)).version).toBe(4)
+  expect(client.getQueryData(eventKeys.list(2))[0].slots[0].invitation.status).toBe('declined')
+
+  // Declined user can change back to Accepted; Accept omits/nulls declineReason so backend clears it
+  await userEvent.click(screen.getByRole('radio', { name: 'Accept' }))
+  expect(screen.queryByLabelText('Decline reason (optional)')).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Save response' }))
+  expect(await screen.findByText('Response saved as Accepted.')).toBeInTheDocument()
+  expect(requests).toHaveLength(2)
+  expect(requests[1].key).not.toBe(requests[0].key)
+  expect(requests[1].body).toEqual({ expectedVersion: 4, status: 'accepted' })
+  expect(client.getQueryData(eventKeys.detail(2, 8)).slots[0].invitation.declineReason).toBeNull()
+  expect(client.getQueryData(eventKeys.list(2))[0].slots[0].invitation.status).toBe('accepted')
+
+  // No-op status save does not claim another notification
+  await userEvent.click(screen.getByRole('button', { name: 'Save response' }))
+  expect(await screen.findByText(/no new notification was queued/i)).toBeInTheDocument()
+})
+
+it('handles stale version with explicit reload and uncertain retry with identical key, path, and body', async () => {
+  role = 'member'
+  detail = event({
+    date: '2099-10-01',
+    version: 2,
+    canManage: false,
+    canRespond: true,
+    myInvitationId: 501,
+    slots: lineupSlots({ ownStatus: 'pending', ownReason: null }),
+  })
+  const { client } = mount()
+  await screen.findByRole('heading', { name: 'Your invitation' })
+  client.setQueryData(eventKeys.list(2), [detail])
+
+  // Stale response preserves draft until explicit reload
+  respondHandler = async () => failure('STALE_VERSION', 409)
+  await userEvent.click(screen.getByRole('radio', { name: 'Decline' }))
+  fireEvent.change(screen.getByLabelText('Decline reason (optional)'), { target: { value: 'Sick day' } })
+  await userEvent.click(screen.getByRole('button', { name: 'Save response' }))
+  expect(await screen.findByText(/This record changed since you loaded it/)).toBeInTheDocument()
+  expect(screen.getByLabelText('Decline reason (optional)')).toHaveValue('Sick day')
+  expect(client.getQueryData(eventKeys.detail(2, 8)).slots[0].invitation.status).toBe('pending')
+
+  // Reload latest replaces draft with authoritative server state
+  detail = event({
+    date: '2099-10-01',
+    version: 5,
+    canManage: false,
+    canRespond: true,
+    myInvitationId: 501,
+    slots: lineupSlots({ ownStatus: 'accepted', ownReason: null }),
+  })
+  await userEvent.click(screen.getByRole('button', { name: 'Reload latest' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Discard changes and reload' }))
+  await waitFor(() => expect(screen.getByRole('radio', { name: 'Accept' })).toBeChecked())
+
+  // Uncertain network/500 failure freezes intent and replays identical key, path, and body
+  const attempts = []
+  respondHandler = async (path, options) => {
+    attempts.push({ path, key: new Headers(options.headers).get('Idempotency-Key'), body: options.body })
+    if (attempts.length === 1) return failure('INTERNAL_ERROR', 503)
+    detail = event({
+      date: '2099-10-01',
+      version: 6,
+      canManage: false,
+      canRespond: true,
+      myInvitationId: 501,
+      slots: lineupSlots({ ownStatus: 'declined', ownReason: 'Delayed flight' }),
+    })
+    return json({ event: detail })
+  }
+  await userEvent.click(screen.getByRole('radio', { name: 'Decline' }))
+  fireEvent.change(screen.getByLabelText('Decline reason (optional)'), { target: { value: 'Delayed flight' } })
+  await userEvent.click(screen.getByRole('button', { name: 'Save response' }))
+  expect(await screen.findByRole('button', { name: 'Retry same request' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Save response' })).toBeDisabled()
+  expect(client.getQueryData(eventKeys.list(2))[0].slots[0].invitation.status).toBe('accepted')
+
+  await userEvent.click(screen.getByRole('button', { name: 'Retry same request' }))
+  expect(await screen.findByText('Response saved as Declined.')).toBeInTheDocument()
+  expect(attempts).toHaveLength(2)
+  expect(attempts[1]).toEqual(attempts[0])
+  expect(client.getQueryData(eventKeys.list(2))[0].slots[0].invitation.status).toBe('declined')
+})
+
+it('closes editing and responses at exact start without renewing session, and respects server EVENT_STARTED', async () => {
+  role = 'leader'
+  detail = event({
+    date: '2099-10-01',
+    canManage: true,
+    canRespond: true,
+    myInvitationId: 501,
+    slots: lineupSlots({ includeLeaderReasons: true, ownStatus: 'accepted', ownReason: null }),
+  })
+  const { client } = mount()
+  await screen.findByRole('heading', { name: 'Your invitation' })
+  const callsBeforeTimer = fetchMock.mock.calls.length
+
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+  vi.setSystemTime(new Date('2026-10-01T09:59:59Z'))
+  try {
+    act(() => client.setQueryData(eventKeys.detail(2, 8), event({
+      date: '2026-10-01', startTime: '10:00', endTime: '11:00', timezone: 'UTC',
+      canManage: true, canRespond: true, myInvitationId: 501,
+      slots: lineupSlots({ includeLeaderReasons: true, ownStatus: 'accepted', ownReason: null }),
+    })))
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(screen.getByRole('button', { name: 'Save response' })).toBeInTheDocument()
+
+    // Exact start makes response and edit read-only without any network/session-renewing request
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    expect(screen.queryByRole('button', { name: 'Save response' })).not.toBeInTheDocument()
+    expect(screen.getByText(/This event has started and responses are closed/)).toBeInTheDocument()
+    expect(screen.getByText(/Sam Lee \(@sam\)/)).toBeInTheDocument()
+    expect(fetchMock.mock.calls.length).toBe(callsBeforeTimer)
+    fireEvent.click(screen.getByRole('button', { name: 'Event settings' }))
+    expect(screen.queryByRole('link', { name: 'Edit Event' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Delete Event' })).toBeInTheDocument()
+  } finally {
+    vi.useRealTimers()
+  }
+
+  // Server EVENT_STARTED overrides browser clock assumptions
+  cleanup()
+  role = 'leader'
+  detail = event({
+    date: '2099-10-01',
+    canManage: true,
+    canRespond: true,
+    myInvitationId: 501,
+    slots: lineupSlots({ includeLeaderReasons: true, ownStatus: 'pending', ownReason: null }),
+  })
+  respondHandler = async () => {
+    detail = event({
+      date: '2099-10-01',
+      canManage: true,
+      canRespond: false,
+      myInvitationId: 501,
+      slots: lineupSlots({ includeLeaderReasons: true, ownStatus: 'pending', ownReason: null }),
+    })
+    return failure('EVENT_STARTED', 409)
+  }
+  mount()
+  await screen.findByRole('heading', { name: 'Your invitation' })
+  await userEvent.click(screen.getByRole('radio', { name: 'Accept' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save response' }))
+  expect(await screen.findByText('This event has already started. Responses are closed.')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Save response' })).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Event settings' }))
+  expect(screen.queryByRole('link', { name: 'Edit Event' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Delete Event' })).toBeInTheDocument()
+})
+
+it('recovers from retired/hidden invitation and removes leader controls on role change', async () => {
+  // Retired invitation on a now-hidden event uses unavailable recovery and evicts caches
+  role = 'member'
+  detail = event({
+    date: '2099-10-01',
+    canManage: false,
+    canRespond: true,
+    myInvitationId: 501,
+    slots: lineupSlots({ ownStatus: 'pending', ownReason: null }),
+  })
+  const { client } = mount()
+  await screen.findByRole('heading', { name: 'Your invitation' })
+  client.setQueryData(eventKeys.list(2), [detail])
+
+  respondHandler = async () => {
+    detail = failure('EVENT_NOT_FOUND', 404)
+    return failure('INVITATION_NOT_FOUND', 404)
+  }
+  await userEvent.click(screen.getByRole('radio', { name: 'Accept' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save response' }))
+  expect(await screen.findByRole('heading', { name: 'This event is no longer available.' })).toBeInTheDocument()
+  expect(client.getQueryData(eventKeys.detail(2, 8))).toBeNull()
+  expect(client.getQueryData(eventKeys.list(2))).toEqual([])
+
+  // Changed role removes leader management controls and private reasons for other users
+  cleanup()
+  role = 'leader'
+  detail = event({
+    date: '2099-10-01',
+    canManage: true,
+    canRespond: false,
+    myInvitationId: null,
+    slots: lineupSlots({ includeLeaderReasons: true, includeOwn: false }),
+  })
+  mount()
+  await screen.findByRole('button', { name: 'Event settings' })
+  expect(screen.getByText('Family commitment')).toBeInTheDocument()
+
+  detail = event({
+    date: '2099-10-01',
+    canManage: false,
+    canRespond: false,
+    myInvitationId: null,
+    slots: lineupSlots({ includeLeaderReasons: false, includeOwn: false }),
+  })
+  await act(async () => { focusManager.setFocused(false); focusManager.setFocused(true) })
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Event settings' })).not.toBeInTheDocument())
+  expect(screen.queryByText('Family commitment')).not.toBeInTheDocument()
 })
