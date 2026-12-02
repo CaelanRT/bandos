@@ -1384,3 +1384,55 @@ dialog::backdrop { background: rgb(37 35 31 / 45%); }
   padding-inline-start: 1.25rem;
   font-size: 0.875rem;
 }
+.schedule-poll-group + .schedule-poll-group {
+  margin-block-start: 1.5rem;
+}
+.schedule-poll-group > h3 {
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--graphite);
+}
+.band-shell main .schedule-poll-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.schedule-poll-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1.25rem;
+  border-bottom: 1px solid var(--rule);
+}
+.schedule-poll {
+  flex: 1 1 16rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 1rem;
+  min-height: 2.75rem;
+  padding-block: 0.75rem;
+  color: inherit;
+  text-decoration: none;
+}
+.schedule-poll:hover, .schedule-poll:focus-visible {
+  text-decoration: underline;
+}
+.schedule-poll-state {
+  color: var(--graphite);
+  font-size: 0.8125rem;
+}
+.schedule-poll-event {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-size: 0.875rem;
+}
+.poll-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}

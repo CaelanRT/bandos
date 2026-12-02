@@ -50,6 +50,7 @@ beforeEach(() => {
       return deleted ? failure('EVENT_NOT_FOUND', 404) : json({ event: event(role, eventOverrides) })
     }
     if (path === '/bands/2/events') return json({ events: deleted ? [] : [event(role, eventOverrides)] })
+    if (path === '/bands/2/polls') return json({ polls: [] })
     throw new Error(`Unexpected request ${path}`)
   })
   vi.stubGlobal('fetch', fetchMock)

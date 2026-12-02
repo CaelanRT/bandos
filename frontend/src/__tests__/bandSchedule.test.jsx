@@ -51,6 +51,7 @@ beforeEach(() => {
       if (response instanceof Promise) return response
       return response instanceof Response ? response.clone() : json({ events: response })
     }
+    if (path === '/bands/2/polls') return json({ polls: [] })
     throw new Error(`Unexpected request ${path}`)
   })
   vi.stubGlobal('fetch', fetchMock)

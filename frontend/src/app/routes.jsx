@@ -47,6 +47,9 @@ const pageRoutes = [
   { path: '/bands/:bandId/events/:eventId', element: <ProtectedRoute><BandWorkspace section="Event" /></ProtectedRoute> },
   { path: '/bands/:bandId/events/:eventId/edit', element: <ProtectedRoute><BandWorkspace section="Edit event" /></ProtectedRoute> },
   { path: '/bands/:bandId/events/new', element: <ProtectedRoute><BandWorkspace section="Create event" /></ProtectedRoute> },
+  { path: '/bands/:bandId/polls/new', element: <ProtectedRoute><BandWorkspace section="Create poll" /></ProtectedRoute> },
+  { path: '/bands/:bandId/polls/:pollId', element: <ProtectedRoute><BandWorkspace section="Poll" /></ProtectedRoute> },
+  { path: '/bands/:bandId/polls/:pollId/edit', element: <ProtectedRoute><BandWorkspace section="Edit poll" /></ProtectedRoute> },
   { path: '/account', element: <ProtectedRoute><Account /></ProtectedRoute> },
   {
     path: '*',
