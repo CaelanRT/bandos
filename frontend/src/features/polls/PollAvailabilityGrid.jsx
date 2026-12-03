@@ -2,8 +2,6 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { useSession } from '../../app/sessionContext.js'
-import { UnsavedNavigationDialog } from '../../app/UnsavedNavigation.jsx'
-import { useUnsavedNavigation } from '../../app/useUnsavedNavigation.js'
 import { MutationRecovery } from '../../mutations/MutationRecovery.jsx'
 import { useMutationIntent } from '../../mutations/useMutationIntent.js'
 import { memberFullName } from '../bands/api.js'
@@ -84,7 +82,16 @@ function SavedCell({ value }) {
   return <span className={`poll-cell-status ${statusClass}`}>{formatSavedAnswer(value)}</span>
 }
 
-export function PollAvailabilityGrid({ bandId, poll, canManageOpen, onNotice, onRefetch, gridActionsRef }) {
+export function PollAvailabilityGrid({
+  bandId,
+  poll,
+  canManageOpen,
+  onNotice,
+  onRefetch,
+  gridActionsRef,
+  allowNavigation,
+  onNavigationBlockChange,
+}) {
   const client = useQueryClient()
   const { authenticatedRequest, user } = useSession()
   const mutation = useMutationIntent(authenticatedRequest)
@@ -114,7 +121,13 @@ export function PollAvailabilityGrid({ bandId, poll, canManageOpen, onNotice, on
   const dirty = canEditOwnRow && snapshot.options.some((option) =>
     (draftAnswers[option.optionId] ?? '') !== (snapshot.savedAnswers[option.optionId] ?? ''))
 
-  const { blocker, allowNavigation } = useUnsavedNavigation(dirty || pending || mutation.unresolved)
+  useEffect(() => {
+    onNavigationBlockChange?.({ dirty, pending, unresolved: mutation.unresolved })
+  }, [dirty, pending, mutation.unresolved, onNavigationBlockChange])
+
+  useEffect(() => () => {
+    onNavigationBlockChange?.({ dirty: false, pending: false, unresolved: false })
+  }, [onNavigationBlockChange])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -498,7 +511,5 @@ export function PollAvailabilityGrid({ bandId, poll, canManageOpen, onNotice, on
         </ul>
       </div>
     )}
-
-    <UnsavedNavigationDialog blocker={blocker} pending={pending} unresolved={mutation.unresolved} />
   </section>
 }

@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { UnsavedNavigationDialog } from '../../app/UnsavedNavigation.jsx'
+import { useUnsavedNavigation } from '../../app/useUnsavedNavigation.js'
 import { PollAvailabilityGrid } from './PollAvailabilityGrid.jsx'
+import { PollTerminalActions } from './PollTerminalActions.jsx'
 import { formatPollState, usePoll } from './queries.js'
 
 function PollReadFailure({ query }) {
@@ -49,8 +52,20 @@ export function PollDetail({ bandId, pollId, loadSource, canEdit = false }) {
   const location = useLocation()
   const navigate = useNavigate()
   const gridActionsRef = useRef(null)
+  const terminalActionsRef = useRef(null)
   const [confirmingRefresh, setConfirmingRefresh] = useState(false)
   const [availabilityNotice, setAvailabilityNotice] = useState(null)
+  const [gridBlock, setGridBlock] = useState({ dirty: false, pending: false, unresolved: false })
+  const [terminalBlock, setTerminalBlock] = useState({ busy: false, unresolved: false })
+  const handleGridBlockChange = useCallback((next) => {
+    setGridBlock((prev) => prev.dirty === next.dirty && prev.pending === next.pending && prev.unresolved === next.unresolved ? prev : next)
+  }, [])
+  const handleTerminalBlockChange = useCallback((next) => {
+    setTerminalBlock((prev) => prev.busy === next.busy && prev.unresolved === next.unresolved ? prev : next)
+  }, [])
+  const blockingPending = gridBlock.pending || terminalBlock.busy
+  const blockingUnresolved = gridBlock.unresolved || terminalBlock.unresolved
+  const { blocker, allowNavigation } = useUnsavedNavigation(gridBlock.dirty || blockingPending || blockingUnresolved)
   const [notice] = useState(() => location.state?.pollCreated
     ? 'Rehearsal poll created and invitations queued.'
     : location.state?.pollSaved
@@ -75,9 +90,9 @@ export function PollDetail({ bandId, pollId, loadSource, canEdit = false }) {
   }, [location, navigate])
 
   function handleRefreshClick() {
-    if (gridActionsRef.current?.isPending()) return
-    if (gridActionsRef.current?.isUnresolved()) {
-      setAvailabilityNotice('Recover your previous availability save before refreshing.')
+    if (gridActionsRef.current?.isPending() || terminalActionsRef.current?.isPending()) return
+    if (gridActionsRef.current?.isUnresolved() || terminalActionsRef.current?.isUnresolved()) {
+      setAvailabilityNotice('Recover your previous request before refreshing.')
       return
     }
     if (gridActionsRef.current?.isDirty()) {
@@ -129,8 +144,17 @@ export function PollDetail({ bandId, pollId, loadSource, canEdit = false }) {
         Back
       </Link>
       {poll.state === 'finalized' && poll.finalizedEventId !== null && (
+        <div className="event-notice">
+          <p>
+            Finalized rehearsal:{' '}
+            <Link to={`/bands/${bandId}/events/${poll.finalizedEventId}`}>View finalized rehearsal</Link>.
+            {' '}This poll is permanently closed and cannot be reopened. Make any further schedule or lineup changes through the rehearsal event page.
+          </p>
+        </div>
+      )}
+      {poll.state === 'cancelled' && (
         <p className="event-notice">
-          Finalized rehearsal: <Link to={`/bands/${bandId}/events/${poll.finalizedEventId}`}>View finalized rehearsal</Link>
+          This poll was cancelled and is permanently read-only. It cannot be reopened.
         </p>
       )}
       <dl className="event-detail-facts">
@@ -153,12 +177,26 @@ export function PollDetail({ bandId, pollId, loadSource, canEdit = false }) {
         onNotice={setAvailabilityNotice}
         onRefetch={detail.refetch}
         gridActionsRef={gridActionsRef}
+        allowNavigation={allowNavigation}
+        onNavigationBlockChange={handleGridBlockChange}
       />
+      {canManageOpen && (
+        <PollTerminalActions
+          key={`terminal-${poll.pollId}`}
+          bandId={bandId}
+          poll={poll}
+          onNotice={setAvailabilityNotice}
+          allowNavigation={allowNavigation}
+          onNavigationBlockChange={handleTerminalBlockChange}
+          terminalActionsRef={terminalActionsRef}
+        />
+      )}
     </article>}
     <DiscardRefreshDialog
       open={confirmingRefresh}
       onKeep={() => setConfirmingRefresh(false)}
       onDiscard={handleConfirmDiscardRefresh}
     />
+    <UnsavedNavigationDialog blocker={blocker} pending={blockingPending} unresolved={blockingUnresolved} />
   </div>
 }

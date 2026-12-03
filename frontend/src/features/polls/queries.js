@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useActivityQuery, userActivityRequest } from '../../app/activityQueries.js'
 import { useSession } from '../../app/sessionContext.js'
 import { INVALID_API_RESPONSE } from '../../api/errors.js'
-import { pollKeys, removeBandAccess } from '../bands/queries.js'
+import { eventKeys, pollKeys, removeBandAccess } from '../bands/queries.js'
 import { getPoll, getPolls } from './api.js'
 
 const freshness = { staleTime: 0, refetchOnMount: true, refetchOnWindowFocus: true }
@@ -122,6 +122,27 @@ export async function cacheUpdatedPoll(client, poll, signal) {
   client.setQueryData(pollKeys.list(poll.bandId), (polls) => polls === undefined ? polls :
     polls.map((item) => item.pollId === poll.pollId ? summary : item))
   void client.invalidateQueries({ queryKey: pollKeys.list(poll.bandId) })
+  return true
+}
+
+export async function cacheFinalizedPoll(client, poll, event, signal) {
+  await Promise.all([
+    client.cancelQueries({ queryKey: pollKeys.list(poll.bandId) }),
+    client.cancelQueries({ queryKey: pollKeys.detail(poll.bandId, poll.pollId) }),
+    client.cancelQueries({ queryKey: eventKeys.list(event.bandId) }),
+    client.cancelQueries({ queryKey: eventKeys.detail(event.bandId, event.eventId) }),
+  ])
+  if (signal.aborted) return false
+  client.setQueryData(pollKeys.detail(poll.bandId, poll.pollId), poll)
+  const summary = toPollSummary(poll)
+  client.setQueryData(pollKeys.list(poll.bandId), (polls) => polls === undefined ? polls :
+    polls.map((item) => item.pollId === poll.pollId ? summary : item))
+  client.setQueryData(eventKeys.detail(event.bandId, event.eventId), event)
+  client.setQueryData(eventKeys.list(event.bandId), (events) => events === undefined ? events : [
+    ...events.filter((item) => item.eventId !== event.eventId), event,
+  ])
+  void client.invalidateQueries({ queryKey: pollKeys.list(poll.bandId) })
+  void client.invalidateQueries({ queryKey: eventKeys.list(event.bandId) })
   return true
 }
 
