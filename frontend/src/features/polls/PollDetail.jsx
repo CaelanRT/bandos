@@ -20,15 +20,26 @@ export function PollDetail({ bandId, pollId, loadSource, canEdit = false }) {
   const schedule = `/bands/${bandId}`
   const location = useLocation()
   const navigate = useNavigate()
-  const [notice] = useState(() => location.state?.pollPermissionNotice
-    ? 'Only band leaders can edit rehearsal polls.'
-    : location.state?.pollClosedNotice
-      ? 'This poll is closed and can no longer be edited.'
-      : null)
+  const [notice] = useState(() => location.state?.pollCreated
+    ? 'Rehearsal poll created and invitations queued.'
+    : location.state?.pollSaved
+      ? 'Rehearsal poll saved.'
+      : location.state?.pollPermissionNotice
+        ? 'Only band leaders can edit rehearsal polls.'
+        : location.state?.pollClosedNotice
+          ? 'This poll is closed and can no longer be edited.'
+          : null)
 
   useEffect(() => {
-    if (!location.state?.pollPermissionNotice && !location.state?.pollClosedNotice) return
-    const { pollPermissionNotice: _permission, pollClosedNotice: _closed, ...state } = location.state
+    if (!location.state?.pollCreated && !location.state?.pollSaved &&
+      !location.state?.pollPermissionNotice && !location.state?.pollClosedNotice) return
+    const {
+      pollCreated: _created,
+      pollSaved: _saved,
+      pollPermissionNotice: _permission,
+      pollClosedNotice: _closed,
+      ...state
+    } = location.state
     navigate(location.pathname + location.search + location.hash, { replace: true, state })
   }, [location, navigate])
 

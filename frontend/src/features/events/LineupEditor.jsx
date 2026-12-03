@@ -14,6 +14,10 @@ import {
   suggestLineupLabel,
 } from './lineupForm.js'
 
+function defaultFormatIssued(issued) {
+  return `Currently issued: ${issued.firstName} ${issued.lastName} (@${issued.username}) — ${formatInvitationStatus(issued.status)}`
+}
+
 export function LineupEditor({
   band,
   bandVersion,
@@ -24,6 +28,8 @@ export function LineupEditor({
   lineupError = null,
   disabled = false,
   showIssuedDetails = false,
+  describePendingChange = describeSlotPendingChange,
+  formatIssued = defaultFormatIssued,
   onCustomInstrumentSaved,
   onCustomUnresolvedChange,
   onDenied,
@@ -223,7 +229,7 @@ export function LineupEditor({
           const eligibleMembers = eligibleMembersForSlot(members, slots, slot)
           const grandfatheredMember = grandfatheredMemberForSlot(members, slots, slot)
           const grandfathered = isGrandfatheredAssignment(slot, members)
-          const pendingChange = showIssuedDetails ? describeSlotPendingChange(slot, members, catalog) : null
+          const pendingChange = showIssuedDetails ? describePendingChange(slot, members, catalog) : null
           const rowName = slot.label.trim() || `slot ${index + 1}`
 
           return (
@@ -321,7 +327,7 @@ export function LineupEditor({
                 <div className="lineup-slot-meta">
                   {slot.issuedInvitation && (
                     <p className="field-hint lineup-slot-issued">
-                      Currently issued: {slot.issuedInvitation.firstName} {slot.issuedInvitation.lastName} (@{slot.issuedInvitation.username}) — {formatInvitationStatus(slot.issuedInvitation.status)}
+                      {formatIssued(slot.issuedInvitation)}
                     </p>
                   )}
                   {grandfathered && (
