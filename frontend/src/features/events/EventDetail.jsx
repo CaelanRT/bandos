@@ -33,15 +33,16 @@ export function EventDetail({ bandId, eventId, loadSource, canEdit = false }) {
   const schedule = `/bands/${bandId}`
   const location = useLocation()
   const navigate = useNavigate()
-  const [notice] = useState(() => location.state?.eventCreated ? 'Event created.' :
+  const [notice] = useState(() => location.state?.pollFinalized ? 'Rehearsal created from poll and invitations queued.' :
+      location.state?.eventCreated ? 'Event created.' :
       location.state?.eventSaved ? 'Event saved.' :
       location.state?.eventPermissionNotice ? 'Only band leaders can edit events.' :
         location.state?.eventManagementPermissionNotice ? 'Only band leaders can manage events.' :
         location.state?.eventEditingClosed ? 'This event has already started and can no longer be edited.' : null)
   useEffect(() => {
-    if (!location.state?.eventCreated && !location.state?.eventSaved && !location.state?.eventPermissionNotice &&
+    if (!location.state?.pollFinalized && !location.state?.eventCreated && !location.state?.eventSaved && !location.state?.eventPermissionNotice &&
         !location.state?.eventManagementPermissionNotice && !location.state?.eventEditingClosed) return
-    const { eventCreated: _created, eventSaved: _saved, eventPermissionNotice: _permission,
+    const { pollFinalized: _finalized, eventCreated: _created, eventSaved: _saved, eventPermissionNotice: _permission,
       eventManagementPermissionNotice: _managementPermission, eventEditingClosed: _closed, ...state } = location.state
     navigate(location.pathname + location.search + location.hash, { replace: true, state })
   }, [location, navigate])
