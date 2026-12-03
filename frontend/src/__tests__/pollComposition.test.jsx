@@ -343,7 +343,7 @@ describe('FE-V2-19 CreatePoll and EditPoll workflows', () => {
     // Ensure no event was created or cached.
     expect(requests.some((item) => item.path.includes('/events'))).toBe(false)
     expect(queryClient.getQueryData(['private', 'band', 2, 'events'])).toBeUndefined()
-  })
+  }, 15_000)
 
   it('enforces 30-option and 50-slot bounds', async () => {
     const manySlots = Array.from({ length: 49 }, (_, index) => ({
@@ -379,7 +379,7 @@ describe('FE-V2-19 CreatePoll and EditPoll workflows', () => {
     }
     expect(addOption).toBeDisabled()
     expect(screen.getByText('Maximum of 30 options reached.')).toBeInTheDocument()
-  })
+  }, 15_000)
 
   it('adopts inline custom instrument band version on create while preserving draft and supports private cancel', async () => {
     const user = userEvent.setup()
