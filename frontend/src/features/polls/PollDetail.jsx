@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { memberFullName } from '../bands/api.js'
-import { formatEventDate, formatLocalTime } from '../events/schedule.js'
+import { PollAvailabilityGrid } from './PollAvailabilityGrid.jsx'
 import { formatPollState, usePoll } from './queries.js'
 
 function PollReadFailure({ query }) {
@@ -14,12 +13,44 @@ function PollReadFailure({ query }) {
   </div>
 }
 
+function DiscardRefreshDialog({ open, onKeep, onDiscard }) {
+  const dialogRef = useRef(null)
+  const keepRef = useRef(null)
+
+  useEffect(() => {
+    if (!open) return undefined
+    const previous = document.activeElement
+    const element = dialogRef.current
+    element.showModal()
+    keepRef.current?.focus()
+    return () => {
+      element.close()
+      if (previous?.isConnected) previous.focus()
+    }
+  }, [open])
+
+  if (!open) return null
+  return <dialog ref={dialogRef} aria-labelledby="poll-refresh-title" aria-describedby="poll-refresh-description"
+    onKeyDown={(event) => { if (event.key === 'Escape') event.stopPropagation() }}
+    onCancel={(event) => { event.preventDefault(); onKeep() }}>
+    <h2 id="poll-refresh-title">Discard your unsaved availability changes?</h2>
+    <p id="poll-refresh-description">Refreshing will load the latest poll answers and discard your unsaved choices.</p>
+    <div className="form-actions">
+      <button ref={keepRef} type="button" onClick={onKeep}>Keep editing</button>
+      <button type="button" onClick={onDiscard}>Discard and refresh</button>
+    </div>
+  </dialog>
+}
+
 export function PollDetail({ bandId, pollId, loadSource, canEdit = false }) {
   const detail = usePoll(bandId, pollId, loadSource)
   const poll = detail.data
   const schedule = `/bands/${bandId}`
   const location = useLocation()
   const navigate = useNavigate()
+  const gridActionsRef = useRef(null)
+  const [confirmingRefresh, setConfirmingRefresh] = useState(false)
+  const [availabilityNotice, setAvailabilityNotice] = useState(null)
   const [notice] = useState(() => location.state?.pollCreated
     ? 'Rehearsal poll created and invitations queued.'
     : location.state?.pollSaved
@@ -43,6 +74,26 @@ export function PollDetail({ bandId, pollId, loadSource, canEdit = false }) {
     navigate(location.pathname + location.search + location.hash, { replace: true, state })
   }, [location, navigate])
 
+  function handleRefreshClick() {
+    if (gridActionsRef.current?.isPending()) return
+    if (gridActionsRef.current?.isUnresolved()) {
+      setAvailabilityNotice('Recover your previous availability save before refreshing.')
+      return
+    }
+    if (gridActionsRef.current?.isDirty()) {
+      setConfirmingRefresh(true)
+      return
+    }
+    setAvailabilityNotice(null)
+    void detail.refetch()
+  }
+
+  function handleConfirmDiscardRefresh() {
+    setConfirmingRefresh(false)
+    setAvailabilityNotice(null)
+    gridActionsRef.current?.discardAndRefresh()
+  }
+
   if (detail.error?.code === 'BAND_NOT_FOUND') return <p className="event-notice" role="status">Checking band access…</p>
   if (poll === null) {
     return <div className="event-recovery">
@@ -52,10 +103,10 @@ export function PollDetail({ bandId, pollId, loadSource, canEdit = false }) {
   }
 
   const canManageOpen = Boolean(poll && canEdit && poll.canManage && poll.state === 'open')
-  const sortedSlots = poll ? [...poll.slots].sort((left, right) => left.position - right.position) : []
 
   return <div className="event-detail">
     {notice && <p className="event-notice" role="status">{notice}</p>}
+    {availabilityNotice && <p className="event-notice" role="status">{availabilityNotice}</p>}
     {detail.isPending && <p className="event-notice" role="status">Loading poll…</p>}
     <PollReadFailure query={detail} />
     {poll && <article>
@@ -64,7 +115,7 @@ export function PollDetail({ bandId, pollId, loadSource, canEdit = false }) {
           <h1>{poll.name}</h1>
           <div className="poll-detail-actions">
             {canManageOpen && <Link to={`/bands/${bandId}/polls/${pollId}/edit`}>Edit poll</Link>}
-            <button type="button" disabled={detail.isFetching} onClick={() => detail.refetch()}>
+            <button type="button" disabled={detail.isFetching} onClick={handleRefreshClick}>
               {detail.isFetching ? 'Refreshing…' : 'Refresh'}
             </button>
           </div>
@@ -94,38 +145,20 @@ export function PollDetail({ bandId, pollId, loadSource, canEdit = false }) {
           <p>{poll.description}</p>
         </section>
       )}
-      <section className="event-lineup" aria-labelledby="poll-options-heading">
-        <h2 id="poll-options-heading">Proposed times</h2>
-        {poll.options.length === 0 ? <p className="schedule-empty">No proposed times.</p> : (
-          <ul className="event-lineup-list">
-            {poll.options.map((option) => (
-              <li key={option.optionId} className="event-lineup-row">
-                <time dateTime={`${option.date}T${option.startTime}`}>{formatEventDate(option.date)}</time>
-                <span>{formatLocalTime(option.startTime)} – {formatLocalTime(option.endTime)} ({poll.timezone})</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-      <section className="event-lineup" aria-labelledby="poll-lineup-heading">
-        <h2 id="poll-lineup-heading">Lineup</h2>
-        <ul className="event-lineup-list">
-          {sortedSlots.map((slot) => {
-            const showInstrument = slot.instrumentName && slot.instrumentName.toLowerCase() !== slot.label.toLowerCase()
-            return <li key={slot.slotId} className="event-lineup-row">
-              <div className="event-lineup-slot">
-                <span className="event-lineup-label">{slot.label}</span>
-                {showInstrument && <span className="event-lineup-instrument">({slot.instrumentName})</span>}
-              </div>
-              {slot.musician === null ? <span className="event-lineup-empty">Empty slot</span> : (
-                <span className="event-lineup-person">
-                  {memberFullName(slot.musician)} (@{slot.musician.username})
-                </span>
-              )}
-            </li>
-          })}
-        </ul>
-      </section>
+      <PollAvailabilityGrid
+        key={poll.pollId}
+        bandId={bandId}
+        poll={poll}
+        canManageOpen={canManageOpen}
+        onNotice={setAvailabilityNotice}
+        onRefetch={detail.refetch}
+        gridActionsRef={gridActionsRef}
+      />
     </article>}
+    <DiscardRefreshDialog
+      open={confirmingRefresh}
+      onKeep={() => setConfirmingRefresh(false)}
+      onDiscard={handleConfirmDiscardRefresh}
+    />
   </div>
 }
