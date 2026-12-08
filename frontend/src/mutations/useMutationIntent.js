@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { ApiError } from '../api/errors.js'
+import { createUuid } from '../utils/uuid.js'
 
 export function isKeyedMutation(path, method = 'GET') {
   return !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase()) &&
@@ -28,7 +29,7 @@ export function useMutationIntent(request) {
     }
     if (!intent.current) {
       const headers = new Headers(options.headers)
-      headers.set('Idempotency-Key', crypto.randomUUID())
+      headers.set('Idempotency-Key', createUuid())
       intent.current = { path, options: { ...options, headers: Object.fromEntries(headers),
         body: options.body === undefined ? undefined : JSON.stringify(options.body) } }
     }

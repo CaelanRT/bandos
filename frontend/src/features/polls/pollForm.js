@@ -1,4 +1,5 @@
 import { isLaterSameDay, isRealDate, isSupportedTimezone, isTime, resolveLocalDateTime } from '../events/schedule.js'
+import { createUuid } from '../../utils/uuid.js'
 
 export const MAX_POLL_OPTIONS = 30
 
@@ -48,7 +49,7 @@ export function validatePollValues(values) {
 }
 
 export function createEmptyPollOption() {
-  const clientKey = crypto.randomUUID()
+  const clientKey = createUuid()
   return {
     key: clientKey,
     optionId: null,
