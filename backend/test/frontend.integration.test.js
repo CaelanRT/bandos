@@ -93,6 +93,9 @@ test('actual production app serves the generated bundle without accessing sessio
     assert.ok(!output.includes('TEST_DATABASE_ACCESSED'), output);
     // Prove the signed cookie would access the session store on API requests.
     assert.equal((await request(port, '/api/v1/users/me', 'GET', cookie)).status, 500);
+    for (let i = 0; i < 50 && !output.includes('TEST_DATABASE_ACCESSED'); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
     assert.match(output, /TEST_DATABASE_ACCESSED/);
   } finally {
     child.kill('SIGTERM');
