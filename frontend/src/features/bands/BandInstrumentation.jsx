@@ -65,6 +65,10 @@ function slotAffectsDefault(defaultLineup, slotId) {
     defaultLineup.invalidReasons.some((reason) => reason.slotId === slotId)
 }
 
+function isRetryBlocked(retryAt) {
+  return Boolean(retryAt && Date.now() < retryAt)
+}
+
 export function BandInstrumentation({ band, disabled = false, onDenied, onStateChange }) {
   const client = useQueryClient()
   const { authenticatedRequest } = useSession()
@@ -326,7 +330,7 @@ export function BandInstrumentation({ band, disabled = false, onDenied, onStateC
     event.preventDefault()
     if (mutation.locked && !mutation.isRetry()) return
     if (disabled || submitting.current || (!dirty && !mutation.isRetry())) return
-    if (retryAt && Date.now() < retryAt) {
+    if (isRetryBlocked(retryAt)) {
       notice.current?.focus()
       return
     }
