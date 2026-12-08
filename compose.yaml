@@ -45,6 +45,9 @@ services:
       DB_CONNECTION_TIMEOUT_MS: '2000'
       HEALTH_QUERY_TIMEOUT_MS: '2000'
       SHUTDOWN_TIMEOUT_MS: '10000'
+      RESEND_API_KEY: ${RESEND_API_KEY:?Set a Resend API key}
+      EMAIL_FROM: ${EMAIL_FROM:?Set an authorized sender email address}
+      OUTBOX_ENCRYPTION_KEY: ${OUTBOX_ENCRYPTION_KEY:?Set a base64-encoded 32-byte outbox encryption key}
     depends_on:
       db:
         condition: service_healthy
@@ -64,6 +67,8 @@ services:
     logging: *logging
   caddy:
     image: caddy:2.11.7
+    environment:
+      CADDY_DOMAIN: ${CADDY_DOMAIN:?Set the public domain served by Caddy}
     ports:
       - "80:80"
       - "443:443"
@@ -83,9 +88,12 @@ services:
 networks:
   database:
     internal: true
+    ipam:
+      config:
+        - subnet: 172.29.0.0/24
 
   edge:
-    internal: true
+    driver: bridge
     ipam:
       config:
         - subnet: 172.19.0.0/16
@@ -93,6 +101,9 @@ networks:
 
   public:
     driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
 
 volumes:
   database:

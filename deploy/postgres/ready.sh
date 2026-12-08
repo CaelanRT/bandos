@@ -11,6 +11,13 @@ SELECT band_id FROM public.bands LIMIT 0;
 SELECT user_bands_id FROM public.user_bands LIMIT 0;
 SELECT event_id FROM public.events LIMIT 0;
 SELECT sid FROM public.session LIMIT 0;
+SELECT notification_id FROM public.email_outbox LIMIT 0;
+SELECT token_id FROM public.account_tokens LIMIT 0;
+SELECT instrument_id FROM public.instruments LIMIT 0;
+SELECT slot_id FROM public.template_slots LIMIT 0;
+SELECT slot_id FROM public.event_slots LIMIT 0;
+SELECT poll_id FROM public.polls LIMIT 0;
+SELECT record_id FROM public.api_idempotency LIMIT 0;
 SQL
 )
 [[ "$result" == 1 ]]
