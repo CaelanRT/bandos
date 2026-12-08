@@ -1,4 +1,5 @@
 import { composeValidators, maxLength, required } from '../../utils/validation.js'
+import { createUuid } from '../../utils/uuid.js'
 import { sortMembers } from '../bands/api.js'
 
 export const MAX_LINEUP_SLOTS = 50
@@ -9,7 +10,7 @@ export function createTemplateLineupSlots(instrumentation) {
   return [...(instrumentation ?? [])]
     .sort((a, b) => a.position - b.position)
     .map((slot) => {
-      const clientKey = crypto.randomUUID()
+      const clientKey = createUuid()
       return {
         key: clientKey,
         slotId: null,
@@ -45,7 +46,7 @@ export function createEventLineupSlots(eventSlots) {
 }
 
 export function createEmptyLineupSlot() {
-  const clientKey = crypto.randomUUID()
+  const clientKey = createUuid()
   return {
     key: clientKey,
     slotId: null,
