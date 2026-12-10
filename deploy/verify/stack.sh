@@ -15,9 +15,7 @@ cleanup() {
   rm -rf "$check_dir"
 }
 trap cleanup EXIT
-mkdir -p "$check_dir/scripts" "$check_dir/certs"
-# Copy only the four scripts, never backend/.env or a whole backend directory.
-cp backend/test-scripts/*.sh "$check_dir/scripts/"
+mkdir -p "$check_dir/certs"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
   -addext 'subjectAltName=DNS:localhost,DNS:edge,IP:127.0.0.1' \
   -keyout "$check_dir/certs/key.pem" -out "$check_dir/certs/cert.pem" 2>/dev/null
@@ -28,6 +26,10 @@ POSTGRES_PASSWORD=$(openssl rand -hex 32)
 DB_PASSWORD=$(openssl rand -hex 32)
 SESSION_SECRET=$(openssl rand -hex 32)
 CLIENT_ORIGIN=https://localhost:3443
+RESEND_API_KEY=re_disposable_verify_only
+EMAIL_FROM=bandos@example.test
+OUTBOX_ENCRYPTION_KEY=$(openssl rand -base64 32)
+CADDY_DOMAIN=localhost
 VERIFY_IMAGE=$VERIFY_IMAGE
 ENV
 cat > "$check_dir/override.yaml" <<YAML
@@ -40,6 +42,17 @@ services:
       - $check_dir/certs:/certs:ro
     networks: [edge]
     ports: ["127.0.0.1::3443"]
+  smoke:
+    image: $APP_IMAGE
+    profiles: [verify]
+    entrypoint: [node]
+    environment:
+      NODE_ENV: test
+      TEST_PG_ADMIN_URL: postgresql://bandos_admin:\${POSTGRES_PASSWORD}@db:5432/postgres
+    volumes:
+      - $PWD/backend/test-scripts/v2-smoke.cjs:/app/backend/test-scripts/v2-smoke.cjs:ro
+      - $PWD/backend/db/schemas/schema.sql:/app/backend/db/schemas/schema.sql:ro
+    networks: [database]
   runner:
     image: $VERIFY_IMAGE
     profiles: [verify]
@@ -54,8 +67,8 @@ services:
       DB_NAME: bandos_disposable
       DB_USERNAME: bandos_admin
       DB_PASSWORD: \${POSTGRES_PASSWORD}
+      OUTBOX_ENCRYPTION_KEY: \${OUTBOX_ENCRYPTION_KEY}
     volumes:
-      - $check_dir/scripts:/scripts
       - $check_dir/certs/cert.pem:/certs/cert.pem:ro
       - $PWD/deploy/verify:/checks:ro
       - $check_dir:/state
@@ -77,8 +90,8 @@ start() {
   "${compose[@]}" up -d --wait --wait-timeout 120 app
 }
 for suite in band event; do
-  start
-  run -c "bash /scripts/${suite}-smoke-test.sh && bash /scripts/teardown-${suite}-smoke-test.sh"
+  "${compose[@]}" up -d --wait --wait-timeout 120 db
+  "${compose[@]}" run --rm -T smoke /app/backend/test-scripts/v2-smoke.cjs "$suite"
   "${compose[@]}" down -v
 done
 start
@@ -104,11 +117,19 @@ for attempt in {1..120}; do
   sleep 1
 done
 [[ $recovered == true ]]
-"${compose[@]}" up -d --wait --wait-timeout 120
+"${compose[@]}" up -d --wait --wait-timeout 120 db edge app
 run /checks/persistence.sh check
-# Optional host browser check receives only the public origin and test CA path.
+# Optional host browser check receives only the public origin, test CA path, and disposable token helper.
 if [[ -n ${BROWSER_CHECK:-} ]]; then
-  VERIFY_ORIGIN="https://localhost:$port" VERIFY_CA="$check_dir/certs/cert.pem" bash -c "$BROWSER_CHECK"
+  cat > "$check_dir/verification-token.sh" <<SCRIPT
+#!/usr/bin/env bash
+set -euo pipefail
+docker compose --env-file "$check_dir/runtime.env" -p "$project" -f "$PWD/compose.yaml" -f "$check_dir/override.yaml" \\
+  run --rm -T runner -c 'node /checks/verification-token.cjs "\$1"' -- "\$1"
+SCRIPT
+  chmod 700 "$check_dir/verification-token.sh"
+  VERIFY_ORIGIN="https://localhost:$port" VERIFY_CA="$check_dir/certs/cert.pem" \
+    VERIFY_TOKEN_CMD="$check_dir/verification-token.sh" bash -c "$BROWSER_CHECK"
 fi
 "${compose[@]}" stop app
 app_id=$("${compose[@]}" ps -aq app)

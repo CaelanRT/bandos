@@ -5,7 +5,8 @@
   "main": "app.js",
   "scripts": {
     "dev": "nodemon app.js",
-    "start": "node app.js"
+    "start": "node app.js",
+    "test": "node --test $(find test -maxdepth 1 -name '*.test.js' ! -name 'readiness-shutdown.integration.test.js' ! -name 'runtime-security.integration.test.js' | sort)"
   },
   "keywords": [],
   "author": "",

@@ -7,6 +7,10 @@ import { MutationRecovery } from '../../mutations/MutationRecovery.jsx'
 import { memberFullName, sortMembers, transferOwnership } from './api.js'
 import { bandKeys, clearBandResources, isBandQuery, checkBand, removeBandAccess } from './queries.js'
 
+function isRetryBlocked(retryAt) {
+  return Boolean(retryAt && Date.now() < retryAt)
+}
+
 export function TransferOwnership({ band, disabled, onDenied, onStateChange, allowNavigation }) {
   const client = useQueryClient()
   const navigate = useNavigate()
@@ -66,7 +70,7 @@ export function TransferOwnership({ band, disabled, onDenied, onStateChange, all
 
   async function confirm() {
     if (mutation.locked && !mutation.isRetry()) return
-    if (submitting.current || disabled || !selectedMember || (retryAt && Date.now() < retryAt)) return
+    if (submitting.current || disabled || !selectedMember || isRetryBlocked(retryAt)) return
     submitting.current = true
     setBusy(true)
     setError(null)

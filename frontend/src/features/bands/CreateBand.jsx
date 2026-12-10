@@ -66,6 +66,10 @@ function suggestStarterSelection(slots, targetKey, selectedId, starterName) {
   })
 }
 
+function isRetryBlocked(retryAt) {
+  return Boolean(retryAt && Date.now() < retryAt)
+}
+
 export function CreateBand() {
   const bands = useBands()
   const starterInstruments = useStarterInstruments()
@@ -253,7 +257,7 @@ export function CreateBand() {
     event.preventDefault()
     if (mutation.locked && !mutation.isRetry()) return
     if (submitting.current) return
-    if (retryAt && Date.now() < retryAt) { notice.current?.focus(); return }
+    if (isRetryBlocked(retryAt)) { notice.current?.focus(); return }
 
     if (!mutation.isRetry()) {
       const nameError = validateName(name.trim())
